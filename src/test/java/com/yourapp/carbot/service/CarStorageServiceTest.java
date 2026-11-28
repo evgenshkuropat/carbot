@@ -12,6 +12,14 @@ class CarStorageServiceTest {
     private final CarStorageService service = new CarStorageService(null);
 
     @Test
+    void correctsAstraSportsTourerAndBmw530dFromLogs() throws Exception {
+        assertThat(normalizeCarType("HATCHBACK", "Opel Astra K 2019 SPORTS TOURER+")).isEqualTo("WAGON");
+        assertThat(normalizeCarType("HATCHBACK", "Opel Astra K 2019")).isEqualTo("HATCHBACK");
+        assertThat(normalizeFuelType("-", "BMW Řada 5 530d xDrive, M Sport, 4X4")).isEqualTo("DIESEL");
+        assertThat(normalizeFuelType("PETROL", "BMW Řada 5 530i xDrive")).isEqualTo("PETROL");
+    }
+
+    @Test
     void correctsLexusHybridsFromLogs() throws Exception {
         String gs = "Lexus GS 300h";
         String ux = "Lexus UX 250h NAVI/LED/KAMERA/63tis.km/1.maj";
