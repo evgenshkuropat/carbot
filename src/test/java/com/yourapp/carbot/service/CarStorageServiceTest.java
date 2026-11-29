@@ -12,6 +12,13 @@ class CarStorageServiceTest {
     private final CarStorageService service = new CarStorageService(null);
 
     @Test
+    void correctsPatrol30TdFuelFromLog() throws Exception {
+        assertThat(normalizeFuelType("PETROL", "PRODAM NISSAN PATROL 3,0TD,116KW,KRATKY,5MIST,3,5T"))
+                .isEqualTo("DIESEL");
+        assertThat(normalizeFuelType("PETROL", "Nissan Patrol 4.8")).isEqualTo("PETROL");
+    }
+
+    @Test
     void correctsAstraSportsTourerAndBmw530dFromLogs() throws Exception {
         assertThat(normalizeCarType("HATCHBACK", "Opel Astra K 2019 SPORTS TOURER+")).isEqualTo("WAGON");
         assertThat(normalizeCarType("HATCHBACK", "Opel Astra K 2019")).isEqualTo("HATCHBACK");

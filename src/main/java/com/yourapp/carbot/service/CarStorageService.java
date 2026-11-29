@@ -541,6 +541,11 @@ public class CarStorageService {
         String lower = (safe(fuelType) + " " + safe(title)).toLowerCase(Locale.ROOT);
         String titleLower = safe(title).toLowerCase(Locale.ROOT);
 
+        if (titleLower.contains("nissan patrol")
+                && Pattern.compile("\\b3[.,]0\\s*td\\b").matcher(titleLower).find()) {
+            return "DIESEL";
+        }
+
         if (Pattern.compile("\\bbmw\\b.*\\b530\\s*d\\b").matcher(titleLower).find()) {
             return "DIESEL";
         }
