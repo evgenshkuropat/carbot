@@ -196,6 +196,11 @@ public class CarStorageService {
         car.setUrl(clean(car.getUrl()));
         car.setImageUrl(normalizeImageUrl(car.getImageUrl()));
         car.setBrand(normalizeBrand(car.getBrand(), car.getTitle()));
+        if (Integer.valueOf(2015).equals(car.getYear())
+                && "HYBRID".equalsIgnoreCase(clean(car.getFuelType()))
+                && Pattern.compile("\\bkia\\s+cee['’]?d\\b", Pattern.CASE_INSENSITIVE).matcher(safe(car.getTitle())).find()) {
+            car.setFuelType(null);
+        }
         car.setFuelType(normalizeFuelType(car.getFuelType(), car.getTitle()));
         car.setTransmission(normalizeTransmission(car.getTransmission(), car.getTitle(), car.getFuelType()));
         car.setCarType(normalizeCarType(car.getCarType(), car.getTitle()));
@@ -546,8 +551,13 @@ public class CarStorageService {
             return "DIESEL";
         }
 
-        if (Pattern.compile("\\bbmw\\b.*\\b530\\s*d\\b").matcher(titleLower).find()) {
+        if (Pattern.compile("\\bbmw\\b.*\\b(?:216|530)\\s*d\\b").matcher(titleLower).find()) {
             return "DIESEL";
+        }
+
+        if ("HYBRID".equalsIgnoreCase(clean(fuelType))
+                && Pattern.compile("\\b(?:chevy|chevrolet)\\s+g30\\b.*\\b5[.,]7\\s*v8\\b").matcher(titleLower).find()) {
+            return "PETROL";
         }
 
         if (titleLower.contains("dokker") && Pattern.compile("\\b1[.,]5\\s*dci\\b").matcher(titleLower).find()) {

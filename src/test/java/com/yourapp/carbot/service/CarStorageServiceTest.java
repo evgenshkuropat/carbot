@@ -12,6 +12,20 @@ class CarStorageServiceTest {
     private final CarStorageService service = new CarStorageService(null);
 
     @Test
+    void correctsFuelTypesFromNovember30Log() throws Exception {
+        assertThat(normalizeFuelType("HYBRID", "Chevy G30 5.7 V8")).isEqualTo("PETROL");
+        assertThat(normalizeFuelType("-", "BMW Řada 2 216d Gran Tourer, Automat")).isEqualTo("DIESEL");
+
+        Method method = CarStorageService.class.getDeclaredMethod("normalizeIncoming", CarDto.class);
+        method.setAccessible(true);
+        CarDto ceed = car("Kia Ceed");
+        ceed.setYear(2015);
+        ceed.setFuelType("HYBRID");
+        method.invoke(service, ceed);
+        assertThat(ceed.getFuelType()).isNull();
+    }
+
+    @Test
     void recognizesTruncated9gTronicFromLog() throws Exception {
         assertThat(normalizeTransmission("-", "MERCEDES BENZ C220d W205 AVANTGARDE,143KW,9G-TRONI", "DIESEL"))
                 .isEqualTo("AUTOMATIC");
