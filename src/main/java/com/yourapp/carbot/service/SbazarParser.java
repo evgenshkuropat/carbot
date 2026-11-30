@@ -833,7 +833,7 @@ public class SbazarParser implements CarSourceParser {
                 " aut ",
                 "dsg", "dct", "edc", "e-dcs",
                 "tiptronic", "s-tronic", "stronic",
-                "steptronic", "g-tronic",
+                "steptronic", "g-tronic", "9g-troni", "9g troni", "9gtroni",
                 "cvt", "e-cvt", "ecvt",
                 "powershift",
                 " at ", " at/", " at,", " at.", " a/t ", " a/t",

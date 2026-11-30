@@ -12,6 +12,12 @@ class CarStorageServiceTest {
     private final CarStorageService service = new CarStorageService(null);
 
     @Test
+    void recognizesTruncated9gTronicFromLog() throws Exception {
+        assertThat(normalizeTransmission("-", "MERCEDES BENZ C220d W205 AVANTGARDE,143KW,9G-TRONI", "DIESEL"))
+                .isEqualTo("AUTOMATIC");
+    }
+
+    @Test
     void correctsPatrol30TdFuelFromLog() throws Exception {
         assertThat(normalizeFuelType("PETROL", "PRODAM NISSAN PATROL 3,0TD,116KW,KRATKY,5MIST,3,5T"))
                 .isEqualTo("DIESEL");

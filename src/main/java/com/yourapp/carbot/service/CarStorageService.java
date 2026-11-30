@@ -756,6 +756,9 @@ public class CarStorageService {
         }
 
         String titleOnly = safe(title).toLowerCase(Locale.ROOT);
+        if (containsAny(titleOnly, "9g-troni", "9g troni", "9gtroni")) {
+            return "AUTOMATIC";
+        }
         String normalizedFuel = normalizeFuelType(fuelType, title);
         if ("HYBRID".equals(normalizedFuel)
                 && containsAny(lower, "honda crv", "honda cr-v", "honda hr-v", "honda hrv", "e:hev", "ehev", "full hybrid")
