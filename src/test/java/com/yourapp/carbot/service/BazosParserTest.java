@@ -67,6 +67,13 @@ class BazosParserTest {
     private final BazosParser parser = new BazosParser();
 
     @Test
+    void recognizesMazdaAfterEmojiBeforeDescriptionBrand() throws Exception {
+        assertThat(extractBrand("▶️MAZDA 6 2.0i,108KW,DIGIKLIMA,TEMPOMAT,ALU,SERVIS◀️",
+                "Možná výměna za Alfa Romeo"))
+                .isEqualTo("MAZDA");
+    }
+
+    @Test
     void recognizesOutlanderDieselSuvFromLog() throws Exception {
         String title = "Prodám Mitsubishi Outlander 2.2DI-D 130kW - KLIMATIZACE";
         assertThat(extractFuelType(title)).isEqualTo("DIESEL");
