@@ -546,6 +546,15 @@ public class CarStorageService {
         String lower = (safe(fuelType) + " " + safe(title)).toLowerCase(Locale.ROOT);
         String titleLower = safe(title).toLowerCase(Locale.ROOT);
 
+        if (Pattern.compile("\\bvolvo\\s+ex\\s*30\\b").matcher(titleLower).find()) {
+            return "ELECTRIC";
+        }
+        if (containsAny(titleLower, "gmc safari", "chevrolet astro", "chevy astro")
+                && "HYBRID".equalsIgnoreCase(clean(fuelType))
+                && !titleLower.contains("hybrid")) {
+            return normalizeFuelType(null, title);
+        }
+
         if (titleLower.contains("nissan patrol")
                 && Pattern.compile("\\b3[.,]0\\s*td\\b").matcher(titleLower).find()) {
             return "DIESEL";
@@ -811,6 +820,16 @@ public class CarStorageService {
         String lower = safe(title).toLowerCase(Locale.ROOT);
         String words = " " + Normalizer.normalize(lower, Normalizer.Form.NFD)
                 .replaceAll("\\p{M}", "").replaceAll("[^a-z0-9]+", " ") + " ";
+
+        if (words.contains(" peugeot traveller ")) {
+            return "MINIVAN";
+        }
+        if (containsAny(words, " gmc safari ", " chevrolet astro ", " chevy astro ")
+                && !containsAny(words, " cargo ", " nakladni ", " uzitkovy ")
+                && (containsAny(words, " passenger ", " osobni ")
+                    || Pattern.compile("\\b[5-8]\\s*mist\\b").matcher(words).find())) {
+            return "MINIVAN";
+        }
 
         if (words.contains(" opel astra ") && words.contains(" sports tourer ")) {
             return "WAGON";

@@ -12,6 +12,17 @@ class CarStorageServiceTest {
     private final CarStorageService service = new CarStorageService(null);
 
     @Test
+    void correctsEx30TravellerAndAstroFromLogs() throws Exception {
+        assertThat(normalizeFuelType("-", "Volvo EX30 P8 AWD PLUS AUT")).isEqualTo("ELECTRIC");
+        assertThat(normalizeCarType("HATCHBACK", "Peugeot Traveller, 2.0HDi 110kW*5.MÍST*TAŽNÉ")).isEqualTo("MINIVAN");
+        assertThat(normalizeFuelType("HYBRID", "GMC SAFARI, CHEVROLET ASTRO")).isNull();
+        assertThat(normalizeFuelType("HYBRID", "Chevrolet Astro 4.3 V6 LPG")).isEqualTo("LPG");
+        assertThat(normalizeCarType(null, "GMC SAFARI, CHEVROLET ASTRO")).isNull();
+        assertThat(normalizeCarType(null, "Chevrolet Astro 7 míst")).isEqualTo("MINIVAN");
+        assertThat(normalizeCarType(null, "Chevrolet Astro Cargo")).isNull();
+    }
+
+    @Test
     void correctsFuelTypesFromNovember30Log() throws Exception {
         assertThat(normalizeFuelType("HYBRID", "Chevy G30 5.7 V8")).isEqualTo("PETROL");
         assertThat(normalizeFuelType("-", "BMW Řada 2 216d Gran Tourer, Automat")).isEqualTo("DIESEL");
