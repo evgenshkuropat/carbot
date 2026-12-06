@@ -11,6 +11,14 @@ class SbazarParserTest {
     private final SbazarParser parser = new SbazarParser();
 
     @Test
+    void keepsVehicleYearBeforeSeparateInspectionClause() throws Exception {
+        assertThat(resolveYear("skoda fabia ii 1.6 tdi - 2010 - nova stk -", "")).isEqualTo(2010);
+        assertThat(resolveYear("skoda fabia ii 1.6 tdi - 2010 - stk do 2027", "")).isEqualTo(2010);
+        assertThat(resolveYear("skoda fabia ii 1.6 tdi - stk do 2027", "")).isNull();
+        assertThat(resolveYear("skoda fabia ii 1.6 tdi stk 2010", "")).isNull();
+    }
+
+    @Test
     void recognizesLexusHybridsFromLogs() throws Exception {
         String gs = "lexus gs 300h";
         String ux = "lexus ux 250h navi/led/kamera/63tis.km/1.maj";

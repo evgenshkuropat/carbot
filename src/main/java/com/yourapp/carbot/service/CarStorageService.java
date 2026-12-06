@@ -826,6 +826,10 @@ public class CarStorageService {
         String words = " " + Normalizer.normalize(lower, Normalizer.Form.NFD)
                 .replaceAll("\\p{M}", "").replaceAll("[^a-z0-9]+", " ") + " ";
 
+        if (words.contains(" peugeot 207sw ") || words.contains(" peugeot 207 sw ")) {
+            return "WAGON";
+        }
+
         if (words.contains(" hyundai ix20 ") || words.contains(" hyundai ix 20 ")) {
             return "MINIVAN";
         }

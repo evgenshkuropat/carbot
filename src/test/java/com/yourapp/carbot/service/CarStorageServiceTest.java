@@ -12,6 +12,13 @@ class CarStorageServiceTest {
     private final CarStorageService service = new CarStorageService(null);
 
     @Test
+    void correctsPeugeot207SwBodyFromLog() throws Exception {
+        assertThat(normalizeCarType("HATCHBACK", "Peugeot 207SW; 1.4i,70KW-90PS")).isEqualTo("WAGON");
+        assertThat(normalizeCarType("HATCHBACK", "Peugeot 207 SW 1.4i")).isEqualTo("WAGON");
+        assertThat(normalizeCarType("HATCHBACK", "Peugeot 207 1.4i")).isEqualTo("HATCHBACK");
+    }
+
+    @Test
     void correctsAsxEdition100FuelAndIx20BodyFromLog() throws Exception {
         assertThat(normalizeFuelType("PETROL", "Mitsubishi ASX 2.2DI-I Edition 100+ 4WD")).isEqualTo("DIESEL");
         assertThat(normalizeFuelType("PETROL", "Mitsubishi ASX 1.6 MIVEC Edition 100+")).isEqualTo("PETROL");

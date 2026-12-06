@@ -424,7 +424,8 @@ public class SbazarParser implements CarSourceParser {
     }
 
     private Integer resolveYear(String identityText, String scopedText) {
-        Integer identityYear = extractYear(identityText);
+        String titleBeforeInspection = identityText.replaceFirst("\\s*[-–—|,;]\\s*(?:nova\\s+)?stk\\b.*$", "");
+        Integer identityYear = extractYear(titleBeforeInspection);
         if (identityYear != null) {
             return identityYear;
         }
