@@ -546,6 +546,11 @@ public class CarStorageService {
         String lower = (safe(fuelType) + " " + safe(title)).toLowerCase(Locale.ROOT);
         String titleLower = safe(title).toLowerCase(Locale.ROOT);
 
+        if (Pattern.compile("\\bmitsubishi\\s+asx\\s+2[.,]2\\s*di[-\\s]i\\b").matcher(titleLower).find()
+                && titleLower.contains("edition 100+") && titleLower.contains("4wd")) {
+            return "DIESEL";
+        }
+
         if (Pattern.compile("\\bvolvo\\s+ex\\s*30\\b").matcher(titleLower).find()) {
             return "ELECTRIC";
         }
@@ -820,6 +825,10 @@ public class CarStorageService {
         String lower = safe(title).toLowerCase(Locale.ROOT);
         String words = " " + Normalizer.normalize(lower, Normalizer.Form.NFD)
                 .replaceAll("\\p{M}", "").replaceAll("[^a-z0-9]+", " ") + " ";
+
+        if (words.contains(" hyundai ix20 ") || words.contains(" hyundai ix 20 ")) {
+            return "MINIVAN";
+        }
 
         if (words.contains(" peugeot traveller ")) {
             return "MINIVAN";

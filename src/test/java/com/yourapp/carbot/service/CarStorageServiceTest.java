@@ -12,6 +12,13 @@ class CarStorageServiceTest {
     private final CarStorageService service = new CarStorageService(null);
 
     @Test
+    void correctsAsxEdition100FuelAndIx20BodyFromLog() throws Exception {
+        assertThat(normalizeFuelType("PETROL", "Mitsubishi ASX 2.2DI-I Edition 100+ 4WD")).isEqualTo("DIESEL");
+        assertThat(normalizeFuelType("PETROL", "Mitsubishi ASX 1.6 MIVEC Edition 100+")).isEqualTo("PETROL");
+        assertThat(normalizeCarType("HATCHBACK", "Hyundai ix20 R.V. 2014 1.4i + LPG 66KW Klimatizace")).isEqualTo("MINIVAN");
+    }
+
+    @Test
     void correctsEx30TravellerAndAstroFromLogs() throws Exception {
         assertThat(normalizeFuelType("-", "Volvo EX30 P8 AWD PLUS AUT")).isEqualTo("ELECTRIC");
         assertThat(normalizeCarType("HATCHBACK", "Peugeot Traveller, 2.0HDi 110kW*5.MÍST*TAŽNÉ")).isEqualTo("MINIVAN");
