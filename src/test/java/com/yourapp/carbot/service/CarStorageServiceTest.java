@@ -12,6 +12,18 @@ class CarStorageServiceTest {
     private final CarStorageService service = new CarStorageService(null);
 
     @Test
+    void acceptsHummerH3WithValidListingData() throws Exception {
+        String title = "Hummer H3, 3.7, 180kW, TZ";
+        CarDto hummer = car(title);
+        hummer.setSource("SBAZAR");
+        hummer.setUrl("https://www.sbazar.cz/inzerat/236611450-hummer-h3-37-180kw-tz");
+        assertThat(normalizeBrand(null, title)).isEqualTo("HUMMER");
+        assertThat(normalizeCarType(null, title)).isEqualTo("SUV");
+        assertThat(isValidForSave(hummer, 129_000)).isTrue();
+        assertThat(isValidForSave(hummer, 0)).isFalse();
+    }
+
+    @Test
     void correctsPeugeot207SwBodyFromLog() throws Exception {
         assertThat(normalizeCarType("HATCHBACK", "Peugeot 207SW; 1.4i,70KW-90PS")).isEqualTo("WAGON");
         assertThat(normalizeCarType("HATCHBACK", "Peugeot 207 SW 1.4i")).isEqualTo("WAGON");

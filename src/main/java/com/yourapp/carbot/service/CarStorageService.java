@@ -458,6 +458,9 @@ public class CarStorageService {
     }
 
     private String normalizeBrand(String brand, String title) {
+        if (Pattern.compile("\\bhummer\\s+h3\\b", Pattern.CASE_INSENSITIVE).matcher(safe(title)).find()) {
+            return "HUMMER";
+        }
         String value = clean(brand);
         if (value != null) {
             String upper = value.toUpperCase(Locale.ROOT)
@@ -825,6 +828,10 @@ public class CarStorageService {
         String lower = safe(title).toLowerCase(Locale.ROOT);
         String words = " " + Normalizer.normalize(lower, Normalizer.Form.NFD)
                 .replaceAll("\\p{M}", "").replaceAll("[^a-z0-9]+", " ") + " ";
+
+        if (words.contains(" hummer h3 ")) {
+            return "SUV";
+        }
 
         if (words.contains(" peugeot 207sw ") || words.contains(" peugeot 207 sw ")) {
             return "WAGON";
