@@ -205,6 +205,10 @@ public class CarStorageService {
         car.setTransmission(normalizeTransmission(car.getTransmission(), car.getTitle(), car.getFuelType()));
         car.setCarType(normalizeCarType(car.getCarType(), car.getTitle()));
 
+        if (Integer.valueOf(2008).equals(car.getYear()) && PeugeotE2008.MODEL.matcher(safe(car.getTitle())).find()) {
+            car.setYear(null);
+        }
+
         if (car.getYear() != null && (car.getYear() < 1990 || car.getYear() > LocalDateTime.now().getYear())) {
             car.setYear(extractYearFromText(car.getTitle() + " " + safe(car.getPrice()) + " " + safe(car.getLocation())));
             if (car.getYear() != null && (car.getYear() < 1990 || car.getYear() > LocalDateTime.now().getYear())) {
@@ -549,6 +553,13 @@ public class CarStorageService {
         String lower = (safe(fuelType) + " " + safe(title)).toLowerCase(Locale.ROOT);
         String titleLower = safe(title).toLowerCase(Locale.ROOT);
 
+        if (Pattern.compile("\\brange\\s+rover\\s+velar\\s+d\\s*300(?=\\b|r[-\\s]*dynamic\\b)").matcher(titleLower).find()) {
+            return "DIESEL";
+        }
+        if (Pattern.compile("\\bkia\\s+pro[\\s'’\\p{Pd}]*ceed\\s+1[.,]6\\s+gt\\s+150\\s*kw\\b").matcher(titleLower).find()) {
+            return "PETROL";
+        }
+
         if (Pattern.compile("\\bmitsubishi\\s+asx\\s+2[.,]2\\s*di[-\\s]i\\b").matcher(titleLower).find()
                 && titleLower.contains("edition 100+") && titleLower.contains("4wd")) {
             return "DIESEL";
@@ -823,6 +834,9 @@ public class CarStorageService {
     }
 
     private String normalizeCarType(String carType, String title) {
+        if (PeugeotE2008.MODEL.matcher(safe(title)).find()) {
+            return "SUV";
+        }
         String lexusBodyType = LexusHybridModel.bodyType(title);
         if (lexusBodyType != null) return lexusBodyType;
         String lower = safe(title).toLowerCase(Locale.ROOT);

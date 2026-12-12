@@ -12,6 +12,20 @@ class CarStorageServiceTest {
     private final CarStorageService service = new CarStorageService(null);
 
     @Test
+    void correctsPeugeotVelarAndProceedFromLogs() throws Exception {
+        String title = "Peugeot e 2008 Aktive Pack 50KWh 100kw po 1.majiteli";
+        assertThat(normalizeCarType(null, title)).isEqualTo("SUV");
+        assertThat(normalizeFuelType("-", "Range Rover Velar D300R-Dynamic")).isEqualTo("DIESEL");
+        assertThat(normalizeFuelType("-", "Kia Proceed 1,6 GT 150kw")).isEqualTo("PETROL");
+        Method method = CarStorageService.class.getDeclaredMethod("normalizeIncoming", CarDto.class);
+        method.setAccessible(true);
+        CarDto peugeot = car(title);
+        peugeot.setYear(2008);
+        method.invoke(service, peugeot);
+        assertThat(peugeot.getYear()).isNull();
+    }
+
+    @Test
     void acceptsHummerH3WithValidListingData() throws Exception {
         String title = "Hummer H3, 3.7, 180kW, TZ";
         CarDto hummer = car(title);

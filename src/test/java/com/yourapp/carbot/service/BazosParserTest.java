@@ -67,6 +67,14 @@ class BazosParserTest {
     private final BazosParser parser = new BazosParser();
 
     @Test
+    void ignoresElectricPeugeotModelNumberAsYear() throws Exception {
+        String title = "Peugeot e 2008 Aktive Pack 50KWh 100kw po 1.majiteli";
+        assertThat(extractYear(title, title)).isNull();
+        assertThat(extractYear(title, title + " rok výroby 2021")).isEqualTo(2021);
+        assertThat(extractYear("Peugeot e-2008 r.v. 2022", "")).isEqualTo(2022);
+    }
+
+    @Test
     void recognizesMazdaAfterEmojiBeforeDescriptionBrand() throws Exception {
         assertThat(extractBrand("▶️MAZDA 6 2.0i,108KW,DIGIKLIMA,TEMPOMAT,ALU,SERVIS◀️",
                 "Možná výměna za Alfa Romeo"))

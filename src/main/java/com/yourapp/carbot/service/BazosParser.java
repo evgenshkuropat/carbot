@@ -901,8 +901,8 @@ public class BazosParser extends AbstractJsoupParser implements CarSourceParser 
     }
 
     private Integer extractYear(String title, String text) {
-        String source = normalizeText(title + " " + text);
-        String normalizedTitle = normalizeText(title);
+        String source = PeugeotE2008.MODEL.matcher(normalizeText(title + " " + text)).replaceAll("Peugeot");
+        String normalizedTitle = PeugeotE2008.MODEL.matcher(normalizeText(title)).replaceAll("Peugeot");
 
         Integer titleYear = extractYearFromTitle(normalizedTitle);
         if (titleYear != null) {
