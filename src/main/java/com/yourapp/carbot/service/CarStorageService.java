@@ -203,6 +203,10 @@ public class CarStorageService {
         }
         car.setFuelType(normalizeFuelType(car.getFuelType(), car.getTitle()));
         car.setTransmission(normalizeTransmission(car.getTransmission(), car.getTitle(), car.getFuelType()));
+        if (car.getTransmission() == null && Integer.valueOf(2019).equals(car.getYear())
+                && isHyundaiI30NPerformance(car.getTitle())) {
+            car.setTransmission("MANUAL");
+        }
         car.setCarType(normalizeCarType(car.getCarType(), car.getTitle()));
 
         if (Integer.valueOf(2008).equals(car.getYear()) && PeugeotE2008.MODEL.matcher(safe(car.getTitle())).find()) {
@@ -548,10 +552,22 @@ public class CarStorageService {
         return null;
     }
 
+    private boolean isHyundaiI30NPerformance(String title) {
+        return Pattern.compile("\\bhyundai\\s+i30\\s*n\\s+performance\\b", Pattern.CASE_INSENSITIVE)
+                .matcher(safe(title)).find();
+    }
+
     private String normalizeFuelType(String fuelType, String title) {
         if (LexusHybridModel.bodyType(title) != null) return "HYBRID";
         String lower = (safe(fuelType) + " " + safe(title)).toLowerCase(Locale.ROOT);
         String titleLower = safe(title).toLowerCase(Locale.ROOT);
+
+        if (Pattern.compile("\\bford\\s+s[-\\s]?max\\b.*(?<![a-z])tdc[-\\s]i\\b").matcher(titleLower).find()) {
+            return "DIESEL";
+        }
+        if (isHyundaiI30NPerformance(title)) {
+            return "PETROL";
+        }
 
         if (Pattern.compile("\\brange\\s+rover\\s+velar\\s+d\\s*300(?=\\b|r[-\\s]*dynamic\\b)").matcher(titleLower).find()) {
             return "DIESEL";
@@ -794,6 +810,9 @@ public class CarStorageService {
         }
 
         String titleOnly = safe(title).toLowerCase(Locale.ROOT);
+        if (Pattern.compile("\\bford\\s+mondeo\\b.*\\bhybrid\\b").matcher(titleOnly).find()) {
+            return "AUTOMATIC";
+        }
         if (containsAny(titleOnly, "9g-troni", "9g troni", "9gtroni")) {
             return "AUTOMATIC";
         }

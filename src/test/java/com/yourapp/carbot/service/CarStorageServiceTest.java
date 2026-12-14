@@ -12,6 +12,24 @@ class CarStorageServiceTest {
     private final CarStorageService service = new CarStorageService(null);
 
     @Test
+    void fillsVerifiedFordAndHyundaiSpecifications() throws Exception {
+        assertThat(normalizeFuelType("-", "Ford S-MAX 2.0TDC-i 135PS TITANIUM STK")).isEqualTo("DIESEL");
+        assertThat(normalizeTransmission("-", "Ford Mondeo 2.0i 140PS HYBRID DPH COMBI 1A", "HYBRID"))
+                .isEqualTo("AUTOMATIC");
+        Method method = CarStorageService.class.getDeclaredMethod("normalizeIncoming", CarDto.class);
+        method.setAccessible(true);
+        CarDto hyundai = car("Hyundai i30N Performance");
+        hyundai.setYear(2019);
+        method.invoke(service, hyundai);
+        assertThat(hyundai.getFuelType()).isEqualTo("PETROL");
+        assertThat(hyundai.getTransmission()).isEqualTo("MANUAL");
+        CarDto newerHyundai = car("Hyundai i30 N Performance");
+        newerHyundai.setYear(2022);
+        method.invoke(service, newerHyundai);
+        assertThat(newerHyundai.getTransmission()).isNull();
+    }
+
+    @Test
     void correctsPeugeotVelarAndProceedFromLogs() throws Exception {
         String title = "Peugeot e 2008 Aktive Pack 50KWh 100kw po 1.majiteli";
         assertThat(normalizeCarType(null, title)).isEqualTo("SUV");
