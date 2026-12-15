@@ -1086,6 +1086,14 @@ public class BazosParser extends AbstractJsoupParser implements CarSourceParser 
     }
 
     private Integer extractMileage(String title, String text) {
+        Matcher maskedTitleMileage = Pattern.compile("(?i)\\b([0-9]{1,3})\\s*x{3}\\s*km\\b").matcher(normalizeText(title));
+        if (maskedTitleMileage.find()) {
+            Integer value = parseMileageCandidate(maskedTitleMileage.group(1) + "000");
+            if (value != null) {
+                return value;
+            }
+        }
+
         String source = normalizeText(title + " " + text);
         // Service intervals and mileage since repairs are not odometer readings.
         source = source.replaceAll("(?i)(?:na olej|na rozvody|od vymeny|od výměny|po vymene|po výměně|rozvody a filtry)[^,;!?]{0,60}?\\d[\\d\\s.]*(?:tis\\S*\\s*)?(?:kilometr\\S*|km)\\b", " ");

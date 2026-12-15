@@ -67,6 +67,12 @@ class BazosParserTest {
     private final BazosParser parser = new BazosParser();
 
     @Test
+    void prefersMaskedTitleOdometerOverOtherDistances() throws Exception {
+        assertThat(extractMileage("Bmw e46 320d 110kw STK 3/28 434xxxkm", "Po opravě ujeto 10000 km"))
+                .isEqualTo(434_000);
+    }
+
+    @Test
     void ignoresElectricPeugeotModelNumberAsYear() throws Exception {
         String title = "Peugeot e 2008 Aktive Pack 50KWh 100kw po 1.majiteli";
         assertThat(extractYear(title, title)).isNull();

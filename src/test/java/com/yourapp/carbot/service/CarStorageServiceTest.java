@@ -12,6 +12,13 @@ class CarStorageServiceTest {
     private final CarStorageService service = new CarStorageService(null);
 
     @Test
+    void fillsVerifiedStelvioAndGlsTransmissions() throws Exception {
+        assertThat(normalizeTransmission("-", "stelvio 2.2jtd Q4 140kw 8/2020", "DIESEL")).isEqualTo("AUTOMATIC");
+        assertThat(normalizeTransmission("-", "Mercedes-Benz GLS, 450d 4MATIC, PREMIUM+, CARBON", "DIESEL"))
+                .isEqualTo("AUTOMATIC");
+    }
+
+    @Test
     void fillsVerifiedFordAndHyundaiSpecifications() throws Exception {
         assertThat(normalizeFuelType("-", "Ford S-MAX 2.0TDC-i 135PS TITANIUM STK")).isEqualTo("DIESEL");
         assertThat(normalizeTransmission("-", "Ford Mondeo 2.0i 140PS HYBRID DPH COMBI 1A", "HYBRID"))

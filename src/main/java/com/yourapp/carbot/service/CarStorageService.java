@@ -810,6 +810,10 @@ public class CarStorageService {
         }
 
         String titleOnly = safe(title).toLowerCase(Locale.ROOT);
+        if ((Pattern.compile("\\bstelvio\\b.*\\b2[.,]2\\s*jtdm?\\b.*\\bq4\\b").matcher(titleOnly).find())
+                || Pattern.compile("\\bmercedes(?:[-\\s]+benz)?\\s+gls\\b\\W*450\\s*d\\s+4matic\\b").matcher(titleOnly).find()) {
+            return "AUTOMATIC";
+        }
         if (Pattern.compile("\\bford\\s+mondeo\\b.*\\bhybrid\\b").matcher(titleOnly).find()) {
             return "AUTOMATIC";
         }
