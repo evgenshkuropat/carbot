@@ -77,6 +77,19 @@ class CarStorageServiceTest {
     }
 
     @Test
+    void normalizesVolkswagenUpAndAstroFromDecemberLogs() throws Exception {
+        assertThat(normalizeCarType(null, "Volkswagen Up 1,0i (44kW)")).isEqualTo("HATCHBACK");
+        assertThat(normalizeCarType(null, "VW up!")).isEqualTo("HATCHBACK");
+        String astro = "Chevrolet Astro 4.3 L v6 4x4";
+        assertThat(normalizeFuelType(null, astro)).isEqualTo("PETROL");
+        assertThat(normalizeFuelType(null, astro + " LPG")).isEqualTo("LPG");
+        assertThat(normalizeFuelType("CNG", astro)).isEqualTo("CNG");
+        assertThat(normalizeCarType("SUV", astro)).isNull();
+        assertThat(normalizeCarType("MINIVAN", astro)).isEqualTo("MINIVAN");
+        assertThat(normalizeCarType("MINIVAN", astro + " Cargo")).isNull();
+    }
+
+    @Test
     void correctsEx30TravellerAndAstroFromLogs() throws Exception {
         assertThat(normalizeFuelType("-", "Volvo EX30 P8 AWD PLUS AUT")).isEqualTo("ELECTRIC");
         assertThat(normalizeCarType("HATCHBACK", "Peugeot Traveller, 2.0HDi 110kW*5.MÍST*TAŽNÉ")).isEqualTo("MINIVAN");

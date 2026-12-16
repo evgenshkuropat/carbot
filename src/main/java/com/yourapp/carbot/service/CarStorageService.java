@@ -788,6 +788,11 @@ public class CarStorageService {
             return "PETROL";
         }
 
+        if (Pattern.compile("\\b(?:chevrolet astro|chevy astro|gmc safari)\\b.*\\b4[.,]3\\s*l?\\s*v6\\b")
+                .matcher(titleLower).find()) {
+            return "PETROL";
+        }
+
         if (containsAny(lower, "petrol", "benzin", "benz", "benzinovy", "benzín", "benzínový", "tsi", "tfsi", "fsi", "gdi", "tgdi", "sce", "puretech", "ecoboost", "eco boost", "1.0eb", "1,0eb", "1.2eb", "1,2eb", "camaro", "corvette", "chevrolet ssr", "civic 1.8", "civic 1,8", "civic ufo", "legend 2.7", "legend 2,7", "twinspark", "twin spark", "1.8tbi", "1,8tbi", "giulietta sprint", " jts")) {
             return "PETROL";
         }
@@ -881,11 +886,19 @@ public class CarStorageService {
         if (words.contains(" peugeot traveller ")) {
             return "MINIVAN";
         }
-        if (containsAny(words, " gmc safari ", " chevrolet astro ", " chevy astro ")
-                && !containsAny(words, " cargo ", " nakladni ", " uzitkovy ")
-                && (containsAny(words, " passenger ", " osobni ")
-                    || Pattern.compile("\\b[5-8]\\s*mist\\b").matcher(words).find())) {
-            return "MINIVAN";
+        if (containsAny(words, " gmc safari ", " chevrolet astro ", " chevy astro ")) {
+            if (containsAny(words, " cargo ", " nakladni ", " uzitkovy ")) {
+                return null;
+            }
+            if ("MINIVAN".equalsIgnoreCase(clean(carType)) || containsAny(words, " passenger ", " osobni ")
+                    || Pattern.compile("\\b[5-8]\\s*mist\\b").matcher(words).find()) {
+                return "MINIVAN";
+            }
+            return null;
+        }
+
+        if (containsAny(words, " volkswagen up ", " vw up ")) {
+            return "HATCHBACK";
         }
 
         if (words.contains(" opel astra ") && words.contains(" sports tourer ")) {
