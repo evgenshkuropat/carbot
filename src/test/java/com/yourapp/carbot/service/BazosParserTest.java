@@ -1088,6 +1088,7 @@ class BazosParserTest {
 
     @Test
     void resolvesApproximateMileageFromBazosTitles() throws Exception {
+        assertThat(extractMileage("Nissan Qashqai 1.2 Dig-T, Automat, ČR 2016, 72t.Km", "")).isEqualTo(72000);
         assertThat(extractMileage("Citroen C5 combi diesel 124 xxx km", "")).isEqualTo(124000);
         assertThat(extractMileage("Honda CR-V 2.0 e:HEV Advance AWD, r. 2024, najeto cca 15100", "")).isEqualTo(15100);
         assertThat(extractMileage("Chevrolet Express 5.3 V8 LPG najeto:63tis•2005", "")).isEqualTo(63000);

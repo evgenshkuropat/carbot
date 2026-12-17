@@ -658,7 +658,8 @@ public class CarStorageService {
             return "PETROL";
         }
         if (containsAny(titleLower, "megane e-tech", "megane e tech", "mégane e-tech", "mégane e tech")
-                && containsAny(titleLower, " ev ", "electric", "elektro", "kwh")) {
+                && (Pattern.compile("\\bev\\b").matcher(titleLower).find()
+                    || containsAny(titleLower, "electric", "elektro", "kwh"))) {
             return "ELECTRIC";
         }
         if (containsAny(titleLower, "dacia logan", "logan")
@@ -788,6 +789,11 @@ public class CarStorageService {
             return "PETROL";
         }
 
+        if (Pattern.compile("\\bopel\\s+crossland(?:\\s+x)?\\s+1[.,]2(?:\\s+turbo)?\\s+81\\s*kw\\b")
+                .matcher(titleLower).find()) {
+            return "PETROL";
+        }
+
         if (Pattern.compile("\\b(?:chevrolet astro|chevy astro|gmc safari)\\b.*\\b4[.,]3\\s*l?\\s*v6\\b")
                 .matcher(titleLower).find()) {
             return "PETROL";
@@ -815,6 +821,9 @@ public class CarStorageService {
         }
 
         String titleOnly = safe(title).toLowerCase(Locale.ROOT);
+        if (Pattern.compile("\\bbmw\\s+x5\\s+(?:xdrive\\s*)?35\\s*d\\b").matcher(titleOnly).find()) {
+            return "AUTOMATIC";
+        }
         if ((Pattern.compile("\\bstelvio\\b.*\\b2[.,]2\\s*jtdm?\\b.*\\bq4\\b").matcher(titleOnly).find())
                 || Pattern.compile("\\bmercedes(?:[-\\s]+benz)?\\s+gls\\b\\W*450\\s*d\\s+4matic\\b").matcher(titleOnly).find()) {
             return "AUTOMATIC";
@@ -897,7 +906,7 @@ public class CarStorageService {
             return null;
         }
 
-        if (containsAny(words, " volkswagen up ", " vw up ")) {
+        if (containsAny(words, " volkswagen up ", " vw up ", " bmw i3s ", " bmw i3 i3s ", " bmw i3 120ah ", " bmw i3 120 ah ")) {
             return "HATCHBACK";
         }
 

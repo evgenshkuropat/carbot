@@ -77,6 +77,15 @@ class CarStorageServiceTest {
     }
 
     @Test
+    void fillsFilterDataFromDecember17Listings() throws Exception {
+        assertThat(normalizeFuelType(null, "OPEL CROSSLAND 1.2 81kW KOUPENO ČR,1.MAJITEL,23 000 KM"))
+                .isEqualTo("PETROL");
+        assertThat(normalizeFuelType(null, "Opel Crossland 1.5 Diesel 81 kW")).isEqualTo("DIESEL");
+        assertThat(normalizeTransmission("-", "BMW X5 35D, R.V. 2009 210KW", "DIESEL")).isEqualTo("AUTOMATIC");
+        assertThat(normalizeCarType(null, "BMW i3 I3s 120Ah Lodge")).isEqualTo("HATCHBACK");
+    }
+
+    @Test
     void normalizesVolkswagenUpAndAstroFromDecemberLogs() throws Exception {
         assertThat(normalizeCarType(null, "Volkswagen Up 1,0i (44kW)")).isEqualTo("HATCHBACK");
         assertThat(normalizeCarType(null, "VW up!")).isEqualTo("HATCHBACK");
