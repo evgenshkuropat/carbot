@@ -466,6 +466,9 @@ public class CarStorageService {
     }
 
     private String normalizeBrand(String brand, String title) {
+        if (Pattern.compile("\\bgmc\\s+sierra\\b", Pattern.CASE_INSENSITIVE).matcher(safe(title)).find()) {
+            return "GMC";
+        }
         if (Pattern.compile("\\bhummer\\s+h3\\b", Pattern.CASE_INSENSITIVE).matcher(safe(title)).find()) {
             return "HUMMER";
         }
@@ -484,7 +487,7 @@ public class CarStorageService {
                     "MG", "DS", "LAND_ROVER", "ALFA_ROMEO", "CHEVROLET",
                     "SSANGYONG", "CHRYSLER", "LOTUS", "LAMBORGHINI", "FERRARI",
                     "MASERATI", "JAGUAR", "JAECOO", "OMODA", "SWM", "SMART", "INFINITI", "DONGFENG",
-                    "ISUZU", "CADILLAC", "ALPINA", "LANCIA", "SAAB", "RAM"
+                    "ISUZU", "CADILLAC", "ALPINA", "LANCIA", "SAAB", "RAM", "GMC"
             );
 
             if (allowed.contains(upper)) {
@@ -561,6 +564,10 @@ public class CarStorageService {
         if (LexusHybridModel.bodyType(title) != null) return "HYBRID";
         String lower = (safe(fuelType) + " " + safe(title)).toLowerCase(Locale.ROOT);
         String titleLower = safe(title).toLowerCase(Locale.ROOT);
+        if (Pattern.compile("\\bstelvio\\s+2[.,]0\\s+at8\\b\\W*q4\\b").matcher(titleLower).find()
+                && !containsAny(lower, "lpg", "cng")) {
+            return "PETROL";
+        }
 
         if (Pattern.compile("\\bford\\s+s[-\\s]?max\\b.*(?<![a-z])tdc[-\\s]i\\b").matcher(titleLower).find()) {
             return "DIESEL";
@@ -882,6 +889,9 @@ public class CarStorageService {
 
         if (words.contains(" hummer h3 ")) {
             return "SUV";
+        }
+        if (words.contains(" gmc sierra ")) {
+            return "PICKUP";
         }
 
         if (words.contains(" peugeot 207sw ") || words.contains(" peugeot 207 sw ")) {

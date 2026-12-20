@@ -77,6 +77,15 @@ class CarStorageServiceTest {
     }
 
     @Test
+    void correctsStelvioAndSierraFromDecember20Logs() throws Exception {
+        assertThat(normalizeFuelType("DIESEL", "Alfa Romeo Stelvio 2.0 AT8 - Q4")).isEqualTo("PETROL");
+        assertThat(normalizeFuelType("DIESEL", "Alfa Romeo Stelvio 2.2 AT8 - Q4")).isEqualTo("DIESEL");
+        String sierra = "GMC SIERRA Z71 5.3 V8 | 360 PS | 4x4 | 6 MÍST | 138 000 KM";
+        assertThat(normalizeBrand(null, sierra)).isEqualTo("GMC");
+        assertThat(normalizeCarType("SUV", sierra)).isEqualTo("PICKUP");
+    }
+
+    @Test
     void fillsFilterDataFromDecember17Listings() throws Exception {
         assertThat(normalizeFuelType(null, "OPEL CROSSLAND 1.2 81kW KOUPENO ČR,1.MAJITEL,23 000 KM"))
                 .isEqualTo("PETROL");

@@ -12,10 +12,18 @@ class SbazarParserTest {
 
     @Test
     void keepsVehicleYearBeforeSeparateInspectionClause() throws Exception {
+        assertThat(resolveYear("skoda fabia mpi 2007 klima nova stk", "")).isEqualTo(2007);
         assertThat(resolveYear("skoda fabia ii 1.6 tdi - 2010 - nova stk -", "")).isEqualTo(2010);
         assertThat(resolveYear("skoda fabia ii 1.6 tdi - 2010 - stk do 2027", "")).isEqualTo(2010);
         assertThat(resolveYear("skoda fabia ii 1.6 tdi - stk do 2027", "")).isNull();
         assertThat(resolveYear("skoda fabia ii 1.6 tdi stk 2010", "")).isNull();
+    }
+
+    @Test
+    void separatesAutomaticClimateFromTransmission() throws Exception {
+        String title = "skoda octavia, 1.6 tdi, automaticka klima";
+        assertThat(resolveTransmission(title, title, "DIESEL")).isEqualTo("-");
+        assertThat(resolveTransmission(title + " dsg", "", "DIESEL")).isEqualTo("AUTOMATIC");
     }
 
     @Test

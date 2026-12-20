@@ -424,7 +424,7 @@ public class SbazarParser implements CarSourceParser {
     }
 
     private Integer resolveYear(String identityText, String scopedText) {
-        String titleBeforeInspection = identityText.replaceFirst("\\s*[-–—|,;]\\s*(?:nova\\s+)?stk\\b.*$", "");
+        String titleBeforeInspection = identityText.replaceFirst("\\s*(?:[-–—|,;]\\s*)?\\b(?:nova\\s+)?stk\\b.*$", "");
         Integer identityYear = extractYear(titleBeforeInspection);
         if (identityYear != null) {
             return identityYear;
@@ -865,6 +865,9 @@ public class SbazarParser implements CarSourceParser {
 
     private String resolveTransmission(String identityText, String scopedText, String fuelType) {
         if (LexusHybridModel.bodyType(identityText) != null) return "AUTOMATIC";
+        String automaticClimate = "\\b(?:automatick[aáeé]|aut\\.)\\s*(?:klimatizace|klima)\\b";
+        identityText = identityText.replaceAll(automaticClimate, " ");
+        scopedText = scopedText.replaceAll(automaticClimate, " ");
         String identityTransmission = detectTransmission(identityText);
         if (!"-".equals(identityTransmission)) {
             return identityTransmission;
