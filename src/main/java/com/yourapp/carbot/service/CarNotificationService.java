@@ -22,6 +22,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.text.Normalizer;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -74,6 +75,8 @@ public class CarNotificationService {
 
         List<CarEntity> uniqueCars = deduplicateCars(cars);
         int sentCount = 0;
+        int subscribersReached = 0;
+        Map<String, LongSummaryStatistics> deliveryTiming = new TreeMap<>();
 
         List<TelegramSubscriberEntity> subscribers = subscriberRepository.findAll();
 
@@ -136,6 +139,8 @@ public class CarNotificationService {
 
             if ("DIGEST".equalsIgnoreCase(subscriber.getNotificationMode())) {
                 if (!matchedCars.isEmpty() && sendDigest(chatId, matchedCars, lang)) {
+                    LocalDateTime sentAt = LocalDateTime.now();
+                    matchedCars.forEach(car -> recordDeliveryTiming(deliveryTiming, car, sentAt));
                     sentToSubscriber = matchedCars.size();
                     sentCount += sentToSubscriber;
                     addSentNotifications(subscriber, sentToSubscriber);
@@ -145,6 +150,7 @@ public class CarNotificationService {
                     boolean sent = sendCar(chatId, car, lang);
 
                     if (sent) {
+                        recordDeliveryTiming(deliveryTiming, car, LocalDateTime.now());
                         sentCount++;
                         sentToSubscriber++;
                         addSentNotifications(subscriber, 1);
@@ -152,13 +158,30 @@ public class CarNotificationService {
                 }
             }
 
+            if (sentToSubscriber > 0) {
+                subscribersReached++;
+            }
             log.debug("Subscriber {} received {} notifications",
                     chatId, sentToSubscriber);
         }
 
         log.info("Notifications finished. Total sent={}", sentCount);
+        log.info("NOTIFICATION_REACH subscribers_reached={} listing_deliveries={}", subscribersReached, sentCount);
+        deliveryTiming.forEach((source, stats) -> log.info(
+                "NOTIFICATION_TIMING source={} samples={} saved_to_sent_min_ms={} saved_to_sent_avg_ms={} saved_to_sent_max_ms={}",
+                source, stats.getCount(), stats.getMin(), Math.round(stats.getAverage()), stats.getMax()));
 
         return sentCount;
+    }
+
+    private void recordDeliveryTiming(Map<String, LongSummaryStatistics> timing, CarEntity car, LocalDateTime sentAt) {
+        LocalDateTime savedAt = car.getCreatedAt();
+        if (savedAt == null || savedAt.isAfter(sentAt)) {
+            return;
+        }
+        String source = car.getSource() == null ? "UNKNOWN" : car.getSource();
+        timing.computeIfAbsent(source, ignored -> new LongSummaryStatistics())
+                .accept(Duration.between(savedAt, sentAt).toMillis());
     }
 
     private boolean hasActiveNotificationFilter(UserFilterEntity filter) {

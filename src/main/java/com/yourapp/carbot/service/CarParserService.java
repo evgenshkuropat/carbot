@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 
 @Service
@@ -31,10 +32,10 @@ public class CarParserService {
     }
 
     public List<CarDto> findCars() {
-        return findCars(parser -> !"TIPCARS".equals(parser.getSourceName()));
+        return findCars(parser -> !"TIPCARS".equals(parser.getSourceName()), new LinkedHashMap<>());
     }
 
-    private List<CarDto> findCars(Predicate<CarSourceParser> includeParser) {
+    private List<CarDto> findCars(Predicate<CarSourceParser> includeParser, Map<String, Long> parsedAtBySource) {
         List<CarDto> allCars = new ArrayList<>();
         Set<String> seenUrls = new HashSet<>();
         List<CarSourceParser> selectedParsers = parsers.stream()
@@ -51,6 +52,7 @@ public class CarParserService {
             String sourceName = parser.getSourceName();
 
             log.info("Starting parser {}", sourceName);
+            long parserStarted = System.nanoTime();
 
             try {
                 List<CarDto> parsedCars = parser.fetchCars();
@@ -102,6 +104,11 @@ public class CarParserService {
                 parserRunStatsService.recordParserFailed(sourceName);
 
                 log.error("Parser {} failed", sourceName, e);
+            } finally {
+                long parserFinished = System.nanoTime();
+                parsedAtBySource.put(sourceName, parserFinished);
+                log.info("PARSER_TIMING source={} elapsed_ms={}", sourceName,
+                        TimeUnit.NANOSECONDS.toMillis(parserFinished - parserStarted));
             }
         }
 
@@ -121,7 +128,8 @@ public class CarParserService {
 
     private List<CarEntity> fetchAndStoreCars(Predicate<CarSourceParser> includeParser) {
         try {
-            List<CarDto> cars = findCars(includeParser);
+            Map<String, Long> parsedAtBySource = new LinkedHashMap<>();
+            List<CarDto> cars = findCars(includeParser, parsedAtBySource);
 
             if (cars.isEmpty()) {
                 log.info("No cars parsed, nothing to store");
@@ -130,9 +138,18 @@ public class CarParserService {
             }
 
             List<CarEntity> savedCars = carStorageService.saveNewCars(cars);
+            long storageFinished = System.nanoTime();
+            Map<String, Integer> savedBySource = countSavedBySource(savedCars);
+            savedBySource.forEach((source, count) -> {
+                Long parsedAt = parsedAtBySource.get(source);
+                if (parsedAt != null) {
+                    log.info("STORAGE_TIMING source={} saved={} parser_finish_to_store_finish_ms={}", source, count,
+                            TimeUnit.NANOSECONDS.toMillis(storageFinished - parsedAt));
+                }
+            });
 
             parserRunStatsService.setTotalSaved(savedCars.size());
-            parserRunStatsService.recordSavedBySource(countSavedBySource(savedCars));
+            parserRunStatsService.recordSavedBySource(savedBySource);
             logSavedBySource();
 
             log.info("Stored new cars={}", savedCars.size());

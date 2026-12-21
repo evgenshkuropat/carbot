@@ -142,6 +142,25 @@ public class CarStorageService {
     }
 
     private void logIncompleteFilterData(List<CarEntity> savedCars) {
+        Map<String, List<CarEntity>> carsBySource = new TreeMap<>();
+        for (CarEntity car : savedCars) {
+            String source = clean(car.getSource());
+            carsBySource.computeIfAbsent(source == null ? "UNKNOWN" : source, ignored -> new ArrayList<>()).add(car);
+        }
+        carsBySource.forEach((source, cars) -> {
+            Map<String, Integer> missingByField = new TreeMap<>();
+            int incomplete = 0;
+            for (CarEntity car : cars) {
+                List<String> missing = missingFilterFields(car);
+                if (!missing.isEmpty()) {
+                    incomplete++;
+                    missing.forEach(field -> missingByField.merge(field, 1, Integer::sum));
+                }
+            }
+            log.info("FILTER_COMPLETENESS source={} new_cars={} incomplete={} missing_by_field={}",
+                    source, cars.size(), incomplete, missingByField);
+        });
+
         List<CarEntity> incompleteCars = savedCars.stream()
                 .filter(this::hasIncompleteFilterData)
                 .toList();
