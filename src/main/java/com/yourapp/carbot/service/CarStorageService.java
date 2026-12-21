@@ -870,6 +870,14 @@ public class CarStorageService {
             }
         }
 
+        if (Pattern.compile("\\bjogger\\b.*\\b(?:110\\s+tce|tce\\s*110)\\b").matcher(titleOnly).find()) {
+            return "MANUAL";
+        }
+        if ("PLUGIN_HYBRID".equals(normalizedFuel)
+                && Pattern.compile("\\bsuperb\\b.*\\b1[.,]4\\b.*\\b160\\s*kw\\b").matcher(titleOnly).find()) {
+            return "AUTOMATIC";
+        }
+
         if ("ELECTRIC".equals(normalizedFuel)) {
             return "AUTOMATIC";
         }
@@ -892,6 +900,9 @@ public class CarStorageService {
         }
         if (words.contains(" gmc sierra ")) {
             return "PICKUP";
+        }
+        if (containsAny(words, " vw caravelle ", " volkswagen caravelle ")) {
+            return "MINIVAN";
         }
 
         if (words.contains(" peugeot 207sw ") || words.contains(" peugeot 207 sw ")) {

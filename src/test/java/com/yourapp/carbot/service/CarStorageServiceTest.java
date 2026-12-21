@@ -77,6 +77,17 @@ class CarStorageServiceTest {
     }
 
     @Test
+    void fillsFilterDataFromDecember21Listings() throws Exception {
+        assertThat(normalizeTransmission("-", "Dacia Jogger 110 Tce, rok 24, najeto 27 tis", "PETROL"))
+                .isEqualTo("MANUAL");
+        assertThat(normalizeTransmission(null, "Dacia Jogger TCe 110", "PETROL")).isEqualTo("MANUAL");
+        assertThat(normalizeTransmission("-", "Škoda Superb 1.4 PHEV 160kW 1.MAJ. ČR DPH NEBOURÁN", "PLUGIN_HYBRID"))
+                .isEqualTo("AUTOMATIC");
+        assertThat(normalizeTransmission(null, "Škoda Superb 1.4 TSI 110kW", "PETROL")).isNull();
+        assertThat(normalizeCarType(null, "Vw Caravelle T7 DR 2,0TDi 110kw")).isEqualTo("MINIVAN");
+    }
+
+    @Test
     void correctsStelvioAndSierraFromDecember20Logs() throws Exception {
         assertThat(normalizeFuelType("DIESEL", "Alfa Romeo Stelvio 2.0 AT8 - Q4")).isEqualTo("PETROL");
         assertThat(normalizeFuelType("DIESEL", "Alfa Romeo Stelvio 2.2 AT8 - Q4")).isEqualTo("DIESEL");
