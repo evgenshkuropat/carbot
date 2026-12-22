@@ -8,6 +8,8 @@ import org.springframework.stereotype.Service;
 
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 @Service
@@ -36,6 +38,11 @@ public class CarParserService {
     }
 
     private List<CarDto> findCars(Predicate<CarSourceParser> includeParser, Map<String, Long> parsedAtBySource) {
+        return findCars(includeParser, parsedAtBySource, (source, cars) -> {});
+    }
+
+    private List<CarDto> findCars(Predicate<CarSourceParser> includeParser, Map<String, Long> parsedAtBySource,
+                                  BiConsumer<String, List<CarDto>> onParsed) {
         List<CarDto> allCars = new ArrayList<>();
         Set<String> seenUrls = new HashSet<>();
         List<CarSourceParser> selectedParsers = parsers.stream()
@@ -50,6 +57,7 @@ public class CarParserService {
 
         for (CarSourceParser parser : selectedParsers) {
             String sourceName = parser.getSourceName();
+            int batchStart = allCars.size();
 
             log.info("Starting parser {}", sourceName);
             long parserStarted = System.nanoTime();
@@ -110,6 +118,11 @@ public class CarParserService {
                 log.info("PARSER_TIMING source={} elapsed_ms={}", sourceName,
                         TimeUnit.NANOSECONDS.toMillis(parserFinished - parserStarted));
             }
+
+            if (allCars.size() > batchStart) {
+                parserRunStatsService.setTotalParsedUnique(allCars.size());
+                onParsed.accept(sourceName, allCars.subList(batchStart, allCars.size()));
+            }
         }
 
         parserRunStatsService.setTotalParsedUnique(allCars.size());
@@ -120,6 +133,36 @@ public class CarParserService {
 
     public List<CarEntity> fetchAndStoreCars() {
         return fetchAndStoreCars(parser -> !"TIPCARS".equals(parser.getSourceName()));
+    }
+
+    public List<CarEntity> fetchAndStoreCarsBySource(Consumer<List<CarEntity>> onSaved) {
+        Map<String, Long> parsedAtBySource = new LinkedHashMap<>();
+        List<CarEntity> savedCars = new ArrayList<>();
+        try {
+            findCars(parser -> !"TIPCARS".equals(parser.getSourceName()), parsedAtBySource, (source, cars) -> {
+                List<CarEntity> batch;
+                try {
+                    batch = carStorageService.saveNewCars(cars);
+                } catch (Exception e) {
+                    log.error("Storage failed source={}", source, e);
+                    return;
+                }
+
+                log.info("STORAGE_TIMING source={} saved={} parser_finish_to_store_finish_ms={}", source, batch.size(),
+                        TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - parsedAtBySource.get(source)));
+                savedCars.addAll(batch);
+                parserRunStatsService.setTotalSaved(savedCars.size());
+                parserRunStatsService.recordSavedBySource(countSavedBySource(batch));
+                if (!batch.isEmpty()) {
+                    onSaved.accept(batch);
+                }
+            });
+            logSavedBySource();
+            log.info("Stored new cars={}", savedCars.size());
+            return savedCars;
+        } finally {
+            parserRunStatsService.finish();
+        }
     }
 
     public List<CarEntity> fetchAndStoreTipCars() {

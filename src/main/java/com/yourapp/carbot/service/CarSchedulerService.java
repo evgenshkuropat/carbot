@@ -8,7 +8,8 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Supplier;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.UUID;
 
 @Service
@@ -35,15 +36,21 @@ public class CarSchedulerService {
 
     @Scheduled(initialDelay = 30_000, fixedDelay = 30 * 60 * 1000)
     public void fetchAndStoreCarsScheduled() {
-        runScheduled("regular", carParserService::fetchAndStoreCars);
+        runScheduled("regular", carParserService::fetchAndStoreCarsBySource);
     }
 
     @Scheduled(cron = "0 0 9,21 * * *", zone = "Europe/Prague")
     public void fetchAndStoreTipCarsScheduled() {
-        runScheduled("tipcars_xml", carParserService::fetchAndStoreTipCars);
+        runScheduled("tipcars_xml", onSaved -> {
+            List<CarEntity> cars = carParserService.fetchAndStoreTipCars();
+            if (!cars.isEmpty()) {
+                onSaved.accept(cars);
+            }
+            return cars;
+        });
     }
 
-    private void runScheduled(String jobName, Supplier<List<CarEntity>> fetchCars) {
+    private void runScheduled(String jobName, Function<Consumer<List<CarEntity>>, List<CarEntity>> fetchCars) {
         String runId = UUID.randomUUID().toString().substring(0, 8);
 
         if (!running.compareAndSet(false, true)) {
@@ -63,9 +70,15 @@ public class CarSchedulerService {
                 return;
             }
 
-            List<CarEntity> newCars = fetchCars.get();
-
-            int newCarsCount = newCars == null ? 0 : newCars.size();
+            int[] notificationsSent = {0};
+            List<CarEntity> newCars = fetchCars.apply(cars -> {
+                try {
+                    notificationsSent[0] += carNotificationService.notifySubscribers(cars);
+                } catch (Exception e) {
+                    log.error("[{}] Notification step failed source={}", runId, cars.get(0).getSource(), e);
+                }
+            });
+            int newCarsCount = newCars.size();
 
             log.info("[{}] Scheduler finished parsing/storing. New cars saved={}",
                     runId, newCarsCount);
@@ -75,17 +88,7 @@ public class CarSchedulerService {
                 return;
             }
 
-            try {
-
-                int sentCount = carNotificationService.notifySubscribers(newCars);
-
-                log.info("[{}] Notifications sent={}", runId, sentCount);
-
-            } catch (Exception e) {
-
-                log.error("[{}] Notification step failed", runId, e);
-
-            }
+            log.info("[{}] Notifications sent={}", runId, notificationsSent[0]);
 
         } catch (Exception e) {
 
