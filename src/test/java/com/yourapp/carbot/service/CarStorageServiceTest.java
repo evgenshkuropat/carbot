@@ -9,6 +9,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class CarStorageServiceTest {
 
+    @Test
+    void fillsKnownVehicleSpecificationsFromIncompleteReport() throws Exception {
+        assertThat(normalizeTransmission("-", "Audi Q8, 55 TFSI", "PETROL")).isEqualTo("AUTOMATIC");
+        String nissan = "Nissan e-NV200 40kW";
+        assertThat(normalizeFuelType("-", nissan)).isEqualTo("ELECTRIC");
+        assertThat(normalizeTransmission("-", nissan, "ELECTRIC")).isEqualTo("AUTOMATIC");
+        assertThat(normalizeFuelType("DIESEL", "Nissan NV200 1.5 dCi")).isEqualTo("DIESEL");
+    }
+
     private final CarStorageService service = new CarStorageService(null);
 
     @Test

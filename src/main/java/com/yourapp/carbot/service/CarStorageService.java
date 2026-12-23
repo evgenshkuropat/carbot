@@ -25,6 +25,8 @@ public class CarStorageService {
 
     private static final Logger log = LoggerFactory.getLogger(CarStorageService.class);
     private static final int INCOMPLETE_FILTER_DATA_LOG_LIMIT = 12;
+    private static final Pattern SBAZAR_LISTING_URL = Pattern.compile(
+            "^https?://(?:www\\.)?sbazar\\.cz/inzerat/([0-9]+)(?:[-/?#]|$)", Pattern.CASE_INSENSITIVE);
 
     private final CarRepository carRepository;
 
@@ -52,6 +54,28 @@ public class CarStorageService {
         for (CarEntity car : existingCars) {
             if (car != null && car.getUrl() != null) {
                 existingByUrl.put(car.getUrl(), car);
+            }
+        }
+        Map<String, CarEntity> existingBySbazarId = new HashMap<>();
+        for (CarEntity car : existingByUrl.values()) {
+            if ("SBAZAR".equals(car.getSource())) {
+                String listingId = sbazarListingId(car.getUrl());
+                if (listingId != null) existingBySbazarId.putIfAbsent(listingId, car);
+            }
+        }
+        Set<String> unmatchedSbazarIds = new HashSet<>();
+        for (CarDto car : cars) {
+            if (car != null && "SBAZAR".equals(clean(car.getSource()))) {
+                String listingId = sbazarListingId(clean(car.getUrl()));
+                if (listingId != null && !existingBySbazarId.containsKey(listingId)) {
+                    unmatchedSbazarIds.add(listingId);
+                }
+            }
+        }
+        if (!unmatchedSbazarIds.isEmpty()) {
+            for (CarEntity car : carRepository.findSbazarListingsByExternalId(unmatchedSbazarIds)) {
+                existingBySbazarId.putIfAbsent(sbazarListingId(car.getUrl()), car);
+                existingByUrl.putIfAbsent(car.getUrl(), car);
             }
         }
 
@@ -85,7 +109,11 @@ public class CarStorageService {
                 continue;
             }
 
+            String sbazarId = "SBAZAR".equals(car.getSource()) ? sbazarListingId(url) : null;
             CarEntity existing = existingByUrl.get(url);
+            if (existing == null && sbazarId != null) {
+                existing = existingBySbazarId.get(sbazarId);
+            }
 
             if (existing != null) {
                 boolean changed = enrichExisting(existing, car, priceValue);
@@ -113,6 +141,7 @@ public class CarStorageService {
 
                 savedNewCars.add(saved);
                 existingByUrl.put(url, saved);
+                if (sbazarId != null) existingBySbazarId.put(sbazarId, saved);
 
                 log.debug("STORAGE SAVED source={} title={} url={}",
                         safe(saved.getSource()),
@@ -263,6 +292,11 @@ public class CarStorageService {
         changed |= updateIfDifferent(existing::getCarType, existing::setCarType, normalizeCarType(incoming.getCarType(), incoming.getTitle()));
 
         return changed;
+    }
+
+    private String sbazarListingId(String url) {
+        Matcher matcher = SBAZAR_LISTING_URL.matcher(safe(url));
+        return matcher.find() ? matcher.group(1) : null;
     }
 
     private Set<String> extractValidUrls(List<CarDto> cars) {
@@ -583,6 +617,9 @@ public class CarStorageService {
         if (LexusHybridModel.bodyType(title) != null) return "HYBRID";
         String lower = (safe(fuelType) + " " + safe(title)).toLowerCase(Locale.ROOT);
         String titleLower = safe(title).toLowerCase(Locale.ROOT);
+        if (Pattern.compile("\\bnissan\\s+e[-\\s]?nv\\s*200\\b").matcher(titleLower).find()) {
+            return "ELECTRIC";
+        }
         if (Pattern.compile("\\bstelvio\\s+2[.,]0\\s+at8\\b\\W*q4\\b").matcher(titleLower).find()
                 && !containsAny(lower, "lpg", "cng")) {
             return "PETROL";
@@ -847,6 +884,9 @@ public class CarStorageService {
         }
 
         String titleOnly = safe(title).toLowerCase(Locale.ROOT);
+        if (Pattern.compile("\\baudi\\s+q8\\b\\W*55\\s*tfsi\\b").matcher(titleOnly).find()) {
+            return "AUTOMATIC";
+        }
         if (Pattern.compile("\\bbmw\\s+x5\\s+(?:xdrive\\s*)?35\\s*d\\b").matcher(titleOnly).find()) {
             return "AUTOMATIC";
         }

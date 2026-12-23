@@ -20,6 +20,15 @@ public interface CarRepository extends JpaRepository<CarEntity, Long> {
 
     List<CarEntity> findByUrlIn(Collection<String> urls);
 
+    @Query(value = """
+            select * from cars
+            where source = 'SBAZAR'
+              and substring(lower(url), '^https?://(?:www[.])?sbazar[.]cz/inzerat/([0-9]+)(?:[-/?#]|$)')
+                  in (:listingIds)
+            order by id
+            """, nativeQuery = true)
+    List<CarEntity> findSbazarListingsByExternalId(@Param("listingIds") Collection<String> listingIds);
+
     List<CarEntity> findAllByOrderByCreatedAtDesc();
 
     List<CarEntity> findAllByListingStatusOrderByCreatedAtDesc(String listingStatus);
