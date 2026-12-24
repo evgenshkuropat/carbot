@@ -617,7 +617,7 @@ public class CarStorageService {
         if (LexusHybridModel.bodyType(title) != null) return "HYBRID";
         String lower = (safe(fuelType) + " " + safe(title)).toLowerCase(Locale.ROOT);
         String titleLower = safe(title).toLowerCase(Locale.ROOT);
-        if (Pattern.compile("\\bnissan\\s+e[-\\s]?nv\\s*200\\b").matcher(titleLower).find()) {
+        if (Pattern.compile("\\b(?:nissan\\s+e[-\\s]?nv\\s*200|kia\\s+e[-\\s]?niro)\\b").matcher(titleLower).find()) {
             return "ELECTRIC";
         }
         if (Pattern.compile("\\bstelvio\\s+2[.,]0\\s+at8\\b\\W*q4\\b").matcher(titleLower).find()
@@ -937,7 +937,8 @@ public class CarStorageService {
             return "AUTOMATIC";
         }
 
-        if ("ELECTRIC".equals(normalizedFuel)) {
+        if ("ELECTRIC".equals(normalizedFuel)
+                || ("HYBRID".equals(normalizedFuel) && titleOnly.matches(".*\\btoyota\\s+auris\\b.*"))) {
             return "AUTOMATIC";
         }
 

@@ -10,6 +10,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CarStorageServiceTest {
 
     @Test
+    void fillsElectricNiroAndHybridAurisFilters() throws Exception {
+        String niro = "Kia e-niro 64kw baterie 2018";
+        assertThat(normalizeFuelType("-", niro)).isEqualTo("ELECTRIC");
+        assertThat(normalizeTransmission("-", niro, "-")).isEqualTo("AUTOMATIC");
+        assertThat(normalizeFuelType("HYBRID", "Kia Niro 1.6 Hybrid")).isEqualTo("HYBRID");
+        assertThat(normalizeTransmission("-", "Toyota Auris Touring Sports 1.8 Hybrid Executive", "HYBRID"))
+                .isEqualTo("AUTOMATIC");
+        assertThat(normalizeTransmission("-", "Toyota Auris Touring Sports 1.6", "PETROL")).isNull();
+    }
+
+    @Test
     void fillsKnownVehicleSpecificationsFromIncompleteReport() throws Exception {
         assertThat(normalizeTransmission("-", "Audi Q8, 55 TFSI", "PETROL")).isEqualTo("AUTOMATIC");
         String nissan = "Nissan e-NV200 40kW";
