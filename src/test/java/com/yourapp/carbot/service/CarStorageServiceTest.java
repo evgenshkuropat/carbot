@@ -10,6 +10,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CarStorageServiceTest {
 
     @Test
+    void fillsAutomaticTransmissionForBmw535dXDrive() throws Exception {
+        assertThat(normalizeTransmission("-", "BMW 535d xDrive (F10) | Luxury Line | TOP výbava", "DIESEL"))
+                .isEqualTo("AUTOMATIC");
+    }
+
+    @Test
     void fillsElectricNiroAndHybridAurisFilters() throws Exception {
         String niro = "Kia e-niro 64kw baterie 2018";
         assertThat(normalizeFuelType("-", niro)).isEqualTo("ELECTRIC");

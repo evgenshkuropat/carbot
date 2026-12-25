@@ -887,7 +887,8 @@ public class CarStorageService {
         if (Pattern.compile("\\baudi\\s+q8\\b\\W*55\\s*tfsi\\b").matcher(titleOnly).find()) {
             return "AUTOMATIC";
         }
-        if (Pattern.compile("\\bbmw\\s+x5\\s+(?:xdrive\\s*)?35\\s*d\\b").matcher(titleOnly).find()) {
+        if (Pattern.compile("\\bbmw\\s+(?:x5\\s+(?:xdrive\\s*)?35\\s*d|535\\s*d\\s+xdrive)\\b")
+                .matcher(titleOnly).find()) {
             return "AUTOMATIC";
         }
         if ((Pattern.compile("\\bstelvio\\b.*\\b2[.,]2\\s*jtdm?\\b.*\\bq4\\b").matcher(titleOnly).find())
