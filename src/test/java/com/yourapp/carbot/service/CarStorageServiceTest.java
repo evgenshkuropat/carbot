@@ -10,6 +10,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CarStorageServiceTest {
 
     @Test
+    void normalizesBmwF30AndLoganMcvBodyTypes() throws Exception {
+        assertThat(normalizeCarType(null, "BMW f30 320d 140kw luxury line")).isEqualTo("SEDAN");
+        assertThat(normalizeCarType("SEDAN", "Dacia Logan, 0,9 TCe MCV (možnost odpočtu DPH)")).isEqualTo("WAGON");
+        assertThat(normalizeCarType(null, "Dacia Logan MCV 0.9 TCe")).isEqualTo("WAGON");
+        assertThat(normalizeCarType(null, "Dacia Logan 0.9 TCe")).isEqualTo("SEDAN");
+    }
+
+    @Test
     void fillsAutomaticTransmissionForBmw535dXDrive() throws Exception {
         assertThat(normalizeTransmission("-", "BMW 535d xDrive (F10) | Luxury Line | TOP výbava", "DIESEL"))
                 .isEqualTo("AUTOMATIC");

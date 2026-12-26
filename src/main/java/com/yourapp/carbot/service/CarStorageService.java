@@ -956,6 +956,13 @@ public class CarStorageService {
         String words = " " + Normalizer.normalize(lower, Normalizer.Form.NFD)
                 .replaceAll("\\p{M}", "").replaceAll("[^a-z0-9]+", " ") + " ";
 
+        if (words.contains(" bmw ") && words.contains(" f30 ")) {
+            return "SEDAN";
+        }
+        if (words.contains(" logan ") && words.contains(" mcv ")) {
+            return "WAGON";
+        }
+
         if (words.contains(" hummer h3 ")) {
             return "SUV";
         }
@@ -1107,7 +1114,7 @@ public class CarStorageService {
             return "WAGON";
         }
 
-        if (containsAny(lower, "logan mcv", "logan combi", "logan kombi")) {
+        if (containsAny(lower, "logan combi", "logan kombi")) {
             return "WAGON";
         }
 
