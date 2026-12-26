@@ -98,14 +98,14 @@ public class CarNotificationService {
                 continue;
             }
 
-            UserFilterEntity filter = userFilterRepository
-                    .findByChatId(chatId)
-                    .orElse(null);
-
-            String lang = resolveLanguage(filter);
+            List<UserFilterEntity> accessible = userFilterRepository.accessibleFilters(chatId);
+            String lang = resolveLanguage(accessible.isEmpty() ? null : accessible.get(0));
+            List<UserFilterEntity> filters = accessible.stream()
+                    .filter(UserFilterEntity::isFilterReady)
+                    .filter(this::hasActiveNotificationFilter).toList();
             int sentToSubscriber = 0;
 
-            if (!hasActiveNotificationFilter(filter)) {
+            if (filters.isEmpty()) {
                 log.debug("Subscriber {} notifications skipped reason=empty_filter", chatId);
                 continue;
             }
@@ -124,7 +124,7 @@ public class CarNotificationService {
                     continue;
                 }
 
-                boolean matches = logFilterDecision(chatId, car, filter);
+                boolean matches = filters.stream().anyMatch(filter -> logFilterDecision(chatId, car, filter));
 
                 if (!matches) {
                     continue;

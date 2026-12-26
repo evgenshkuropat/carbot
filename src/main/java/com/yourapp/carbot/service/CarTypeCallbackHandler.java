@@ -2,7 +2,6 @@ package com.yourapp.carbot.service;
 
 import com.yourapp.carbot.entity.UserFilterEntity;
 import com.yourapp.carbot.i18n.MessageService;
-import com.yourapp.carbot.repository.UserFilterRepository;
 import com.yourapp.carbot.util.FilterValueUtils;
 import org.springframework.stereotype.Service;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
@@ -15,16 +14,16 @@ public class CarTypeCallbackHandler {
 
     private static final String PREFIX = "filter:carType:";
 
-    private final UserFilterRepository userFilterRepository;
+    private final UserFilterService filters;
     private final CarTypeKeyboardFactory carTypeKeyboardFactory;
     private final MessageService messages;
     private final TelegramClient telegramClient;
 
-    public CarTypeCallbackHandler(UserFilterRepository userFilterRepository,
+    public CarTypeCallbackHandler(UserFilterService filters,
                                   CarTypeKeyboardFactory carTypeKeyboardFactory,
                                   MessageService messages,
                                   TelegramClient telegramClient) {
-        this.userFilterRepository = userFilterRepository;
+        this.filters = filters;
         this.carTypeKeyboardFactory = carTypeKeyboardFactory;
         this.messages = messages;
         this.telegramClient = telegramClient;
@@ -41,14 +40,7 @@ public class CarTypeCallbackHandler {
 
         String action = callbackData.substring(PREFIX.length()).trim();
 
-        UserFilterEntity filter = userFilterRepository.findByChatId(chatId)
-                .orElseGet(() -> {
-                    UserFilterEntity entity = new UserFilterEntity();
-                    entity.setChatId(chatId);
-                    entity.setLanguageCode(resolveLanguage(languageCode));
-                    entity.setCarType("ANY");
-                    return entity;
-                });
+        UserFilterEntity filter = filters.getOrCreate(chatId);
 
         String lang = resolveLanguage(
                 filter.getLanguageCode() != null && !filter.getLanguageCode().isBlank()
@@ -59,7 +51,7 @@ public class CarTypeCallbackHandler {
         try {
             if ("done".equalsIgnoreCase(action)) {
                 filter.setCarType(FilterValueUtils.normalizeStoredValue(filter.getCarType()));
-                userFilterRepository.save(filter);
+                filters.save(filter);
 
                 EditMessageText edit = EditMessageText.builder()
                         .chatId(chatId.toString())
@@ -74,7 +66,7 @@ public class CarTypeCallbackHandler {
             String updatedValue = FilterValueUtils.toggleMultiValue(filter.getCarType(), action);
             filter.setCarType(updatedValue);
             filter.setLanguageCode(lang);
-            userFilterRepository.save(filter);
+            filters.save(filter);
 
             EditMessageText edit = EditMessageText.builder()
                     .chatId(chatId.toString())

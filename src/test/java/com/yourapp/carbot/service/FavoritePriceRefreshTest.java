@@ -43,7 +43,7 @@ class FavoritePriceRefreshTest {
         var db = new JdbcTemplate(ds);
         db.execute("CREATE TABLE cars(id BIGINT PRIMARY KEY, source TEXT, price_value INT, price TEXT, title TEXT, url TEXT, listing_status TEXT)");
         db.execute("CREATE TABLE favorite_cars(id BIGINT PRIMARY KEY, chat_id BIGINT, car_id BIGINT)");
-        db.execute("CREATE TABLE user_filters(chat_id BIGINT PRIMARY KEY, language_code TEXT)");
+        db.execute("CREATE TABLE user_filters(chat_id BIGINT, language_code TEXT, filter_slot INTEGER)");
         db.execute("CREATE TABLE telegram_subscribers(chat_id BIGINT PRIMARY KEY, notifications_paused BOOLEAN DEFAULT FALSE, daily_notification_limit INT, notification_count_date DATE, notifications_sent_today INT)");
         db.execute("INSERT INTO telegram_subscribers(chat_id) VALUES(1),(2),(3)");
         db.execute("INSERT INTO cars VALUES(10,'SBAZAR',300000,'300000 Kč','Golf','https://www.sbazar.cz/inzerat/123-golf','ACTIVE')");

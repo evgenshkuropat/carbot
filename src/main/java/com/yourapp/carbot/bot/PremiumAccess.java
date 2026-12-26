@@ -87,7 +87,14 @@ public class PremiumAccess {
             case "cs" -> "V oblíbených najdete vývoj ceny. Při zjištění nižší ceny vás upozorníme.";
             default -> "See price history in favorites. We'll notify you when we detect a price drop.";
         };
-        telegram.sendText(chat, MENU + "\n\n" + status + "\n\n" + c.description() + "\n\n📉 " + tracking + "\n\nID " + chat, keyboard);
+        String filters = switch (lang) {
+            case "ru" -> "До 5 независимых фильтров";
+            case "uk" -> "До 5 незалежних фільтрів";
+            case "cs" -> "Až 5 nezávislých filtrů";
+            default -> "Up to 5 independent filters";
+        };
+        telegram.sendText(chat, MENU + "\n\n" + status + "\n\n" + c.description() + "\n\n📉 " + tracking
+                + "\n\n📋 " + filters + " /filters\n\nID " + chat, keyboard);
     }
 
     private void startTracking(long chat) {

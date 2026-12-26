@@ -40,7 +40,7 @@ public class CarBotKeyboardFactory {
 
     public ReplyKeyboard mainMenuKeyboard(String lang) {
         KeyboardRow row1 = new KeyboardRow();
-        row1.add(new KeyboardButton("📋 " + messages.get(lang, "menu.myFilter")));
+        row1.add(new KeyboardButton(filterMenuLabel(lang)));
         row1.add(new KeyboardButton("🔎 " + messages.get(lang, "menu.filter")));
 
         KeyboardRow row2 = new KeyboardRow();
@@ -170,6 +170,24 @@ public class CarBotKeyboardFactory {
                 .build();
     }
 
+    static String filterMenuLabel(String lang) {
+        return "📋 " + switch (lang) {
+            case "ru" -> "Мои фильтры";
+            case "uk" -> "Мої фільтри";
+            case "cs" -> "Moje filtry";
+            default -> "My filters";
+        };
+    }
+
+    public InlineKeyboardMarkup filterSlots(List<String> labels, boolean premium) {
+        List<InlineKeyboardRow> rows = new ArrayList<>();
+        for (int i = 0; i < labels.size(); i++) {
+            rows.add(singleButtonRow(labels.get(i), "filter_slot:" + (i + 1)));
+        }
+        if (!premium) rows.add(singleButtonRow("💎 Premium · 2–5", "filter_premium"));
+        return InlineKeyboardMarkup.builder().keyboard(rows).build();
+    }
+
     public InlineKeyboardMarkup myFilterActionsKeyboard(String lang) {
         List<InlineKeyboardRow> rows = new ArrayList<>();
 
@@ -184,6 +202,7 @@ public class CarBotKeyboardFactory {
                 "↩️ " + messages.get(lang, "button.resetFilter"),
                 "myfilter_reset"
         ));
+        rows.add(singleButtonRow(filterMenuLabel(lang), "filter_slots"));
 
         return InlineKeyboardMarkup.builder()
                 .keyboard(rows)

@@ -134,6 +134,7 @@ public class FilterWorkflowService {
     public UserFilterEntity setYearFrom(Long chatId, Integer value) {
         UserFilterEntity filter = getOrCreate(chatId);
         filter.setYearFrom(value == null || value == 0 ? null : value);
+        filter.setFilterReady(true);
         save(filter);
         return filter;
     }

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 class FilterWorkflowServiceTest {
@@ -23,7 +24,7 @@ class FilterWorkflowServiceTest {
         service.toggleCarType(11L, "SUV");
 
         assertThat(filter.getCarType()).isEqualTo("WAGON");
-        verify(userFilterService).save(filter);
+        verify(userFilterService, times(3)).save(filter);
     }
 
     @Test

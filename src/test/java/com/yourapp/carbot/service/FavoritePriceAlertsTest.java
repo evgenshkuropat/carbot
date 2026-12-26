@@ -23,12 +23,12 @@ class FavoritePriceAlertsTest {
         var db = new JdbcTemplate(ds);
         db.execute("CREATE TABLE cars(id BIGINT PRIMARY KEY, price_value INT, title TEXT, url TEXT, listing_status TEXT)");
         db.execute("CREATE TABLE favorite_cars(id BIGINT PRIMARY KEY, chat_id BIGINT, car_id BIGINT)");
-        db.execute("CREATE TABLE user_filters(chat_id BIGINT PRIMARY KEY, language_code TEXT)");
+        db.execute("CREATE TABLE user_filters(chat_id BIGINT, language_code TEXT, filter_slot INTEGER)");
         db.execute("CREATE TABLE telegram_subscribers(chat_id BIGINT PRIMARY KEY, notifications_paused BOOLEAN DEFAULT FALSE, daily_notification_limit INT, notification_count_date DATE, notifications_sent_today INT)");
         db.execute("INSERT INTO telegram_subscribers(chat_id) VALUES(1),(2),(3)");
         db.execute("INSERT INTO cars VALUES(10,300000,'Golf','https://example.org/10','ACTIVE')");
         db.execute("INSERT INTO favorite_cars VALUES(11,1,10),(12,2,10),(13,3,10)");
-        db.execute("INSERT INTO user_filters VALUES(1,'ru')");
+        db.execute("INSERT INTO user_filters VALUES(1,'ru',1),(1,'ru',2)");
         for (String file : List.of("V2__premium_car_selection", "V3__premium_access","V4__favorite_price_tracking")) {
             new ResourceDatabasePopulator(new ClassPathResource("db/migration/" + file + ".sql")).execute(ds);
         }

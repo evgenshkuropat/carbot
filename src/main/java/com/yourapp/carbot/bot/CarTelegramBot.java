@@ -166,6 +166,18 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
 
             String text = update.getMessage().getText().trim();
             Long chatId = update.getMessage().getChatId();
+            if (userFilterService.restorePrimaryIfExpired(chatId)) {
+                searchWorkflowService.stop(chatId);
+                filterWorkflowService.finishEditing(chatId);
+                BotStep step = userStateService.getStep(chatId);
+                if (isEditingStep(step) || step.name().startsWith("WAITING_")) {
+                    userStateService.reset(chatId);
+                    if (!text.startsWith("/") || text.equals("/skip")) {
+                        showFilterSlots(chatId);
+                        return;
+                    }
+                }
+            }
             if (chatId > 0 && CarSelection.handles(text)) {
                 selection.handle(chatId, text, lang(chatId), adminChatIds);
                 return;
@@ -217,6 +229,10 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
 
     private boolean handleMenuButton(Long chatId, String text) {
         String lang = lang(chatId);
+        if (text.equals(CarBotKeyboardFactory.filterMenuLabel(lang))) {
+            showFilterSlots(chatId);
+            return true;
+        }
 
         String normalized = text
                 .replace("🔍 ", "")
@@ -355,6 +371,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 resetActiveInputFlows(chatId);
                 startNewFilterSetup(chatId);
             }
+            case "/filters" -> showFilterSlots(chatId);
             case "/myfilter" -> {
                 resetActiveInputFlows(chatId);
                 showCurrentFilter(chatId);
@@ -379,7 +396,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
 
         subscriberService.subscribe(chatId, username);
 
-        UserFilterEntity filter = userFilterService.getOrCreate(chatId);
+        UserFilterEntity filter = userFilterService.primary(chatId);
 
         if (filter.getLanguageCode() == null || filter.getLanguageCode().isBlank()) {
             filter.setLanguageCode(resolveLanguageCode(telegramLanguageCode));
@@ -410,6 +427,39 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         return filterWorkflowService.isEditing(chatId) || isEditingStep(userStateService.getStep(chatId));
     }
 
+    private void showFilterSlots(Long chatId) {
+        resetActiveInputFlows(chatId);
+        String language = lang(chatId);
+        boolean premium = userFilterService.premium(chatId);
+        int selected = userFilterService.getOrCreate(chatId).getFilterSlot();
+        var filters = userFilterService.accessible(chatId);
+        List<String> labels = new ArrayList<>();
+        for (int slot = 1; slot <= (premium ? 5 : 1); slot++) {
+            int number = slot;
+            var filter = filters.stream().filter(f -> f.getFilterSlot() == number).findFirst().orElse(null);
+            String label = (selected == slot ? "✓ " : "") + "№" + slot + "  ";
+            if (!userFilterService.isConfigured(filter)) {
+                label += "＋ " + messages.get(language, "menu.filter");
+            } else {
+                String brand = formatBrand(language, filter.getBrand());
+                if (brand.length() > 22) brand = brand.substring(0, 21) + "…";
+                String model = filter.getModelQuery() == null ? "" : filter.getModelQuery().trim();
+                if (model.length() > 12) model = model.substring(0, 11) + "…";
+                label += (filter.isFilterReady() ? "🔔 " : "✏️ ") + brand + " " + model
+                        + (filter.getMaxPrice() == null ? "" : " · " + filter.getMaxPrice() + " Kč");
+            }
+            labels.add(label);
+        }
+        String hint = switch (language) {
+            case "ru" -> "✓ — выбран для поиска и редактирования. 🔔 — участвует в рассылке. ✏️ — завершите настройку. После Premium работает только №1.";
+            case "uk" -> "✓ — вибрано для пошуку й редагування. 🔔 — для сповіщень. ✏️ — завершіть налаштування. Після Premium працює лише №1.";
+            case "cs" -> "✓ — hledání a úpravy. 🔔 — upozornění. ✏️ — dokončete nastavení. Po skončení Premium zůstane aktivní jen č. 1.";
+            default -> "✓ for search and editing. 🔔 for alerts. ✏️ finish setup. Only #1 stays active when Premium ends.";
+        };
+        sendMessage(chatId, CarBotKeyboardFactory.filterMenuLabel(language) + "\n\n" + hint,
+                keyboardFactory.filterSlots(labels, premium));
+    }
+
     private void startNewFilterSetup(Long chatId) {
         String currentLang = lang(chatId);
 
@@ -419,7 +469,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
 
         sendMessage(
                 chatId,
-                messages.get(currentLang, "carType.choose"),
+                "📋 №" + filter.getFilterSlot() + "\n" + messages.get(currentLang, "carType.choose"),
                 keyboardFactory.carTypeKeyboard(currentLang, filter.getCarType(), true)
         );
     }
@@ -471,6 +521,35 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         String callbackId = update.getCallbackQuery().getId();
 
         answerCallback(callbackId);
+        int origin = 1; // Buttons sent before multiple filters belong to the original filter.
+        if (data.matches("f[1-5]:.*")) {
+            origin = data.charAt(1) - '0';
+            data = data.substring(3);
+        }
+        if (filterAction(data) && userFilterService.getOrCreate(chatId).getFilterSlot() != origin) {
+            showFilterSlots(chatId);
+            return;
+        }
+        if ("filter_slots".equals(data)) {
+            showFilterSlots(chatId);
+            return;
+        }
+        if ("filter_premium".equals(data)) {
+            selection.handle(chatId, "/premium", lang(chatId), adminChatIds);
+            return;
+        }
+        if (data.matches("filter_slot:[1-5]")) {
+            int slot = Integer.parseInt(data.substring("filter_slot:".length()));
+            if (!userFilterService.select(chatId, slot)) {
+                selection.handle(chatId, "/premium", lang(chatId), adminChatIds);
+                return;
+            }
+            resetActiveInputFlows(chatId);
+            var current = userFilterService.getOrCreate(chatId);
+            if (!current.isFilterReady() || !userFilterService.isConfigured(current)) startNewFilterSetup(chatId);
+            else showCurrentFilter(chatId);
+            return;
+        }
         if (chatId > 0 && data.matches("price_history:[0-9]{1,18}")) {
             long carId = Long.parseLong(data.substring("price_history:".length()));
             String language = lang(chatId);
@@ -2484,7 +2563,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             %s: %s
             %s: %s
             """.formatted(
-                messages.get(lang, "summary.currentFilter"),
+                messages.get(lang, "summary.currentFilter") + " №" + filter.getFilterSlot(),
                 messages.get(lang, "label.carType"), formatCarType(lang, filter.getCarType()),
                 messages.get(lang, "label.brand"), formatBrand(lang, filter.getBrand()),
                 messages.get(lang, "label.model"), formatModelQuery(lang, filter.getModelQuery()),
@@ -2508,7 +2587,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
 
         sendMessage(
                 chatId,
-                resetConfirmText(lang),
+                "📋 №" + userFilterService.getOrCreate(chatId).getFilterSlot() + "\n" + resetConfirmText(lang),
                 keyboardFactory.resetConfirmKeyboard(lang)
         );
     }
@@ -2814,7 +2893,25 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         telegramDeliveryService.sendText(chatId, text, null);
     }
 
+    private boolean filterAction(String data) {
+        return data != null && (data.matches("(myfilter_|wizard_back:|model_query:|car_type:|brand:|brand_other:|brand_page:|max_price:|location:|mileage:|transmission:|fuel_type:|year_from:|edit_field:).*")
+                || botInputParser.legacyEditField(data) != null);
+    }
+
+    private void bindFilterButtons(Long chatId, InlineKeyboardMarkup keyboard) {
+        if (keyboard == null) return;
+        String prefix = null;
+        for (var row : keyboard.getKeyboard()) {
+            for (var button : row) {
+                if (!filterAction(button.getCallbackData())) continue;
+                if (prefix == null) prefix = "f" + userFilterService.getOrCreate(chatId).getFilterSlot() + ":";
+                button.setCallbackData(prefix + button.getCallbackData());
+            }
+        }
+    }
+
     private void sendMessage(Long chatId, String text, InlineKeyboardMarkup keyboard) {
+        bindFilterButtons(chatId, keyboard);
         telegramDeliveryService.sendText(chatId, text, keyboard);
     }
 
@@ -2826,6 +2923,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                                             Integer messageId,
                                             String text,
                                             InlineKeyboardMarkup keyboard) {
+        bindFilterButtons(chatId, keyboard);
         try {
             EditMessageText editText = EditMessageText.builder()
                     .chatId(chatId.toString())
@@ -2875,14 +2973,14 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
     }
 
     private String lang(Long chatId) {
-        UserFilterEntity filter = userFilterService.getOrCreate(chatId);
+        UserFilterEntity filter = userFilterService.primary(chatId);
         return filter.getLanguageCode() == null || filter.getLanguageCode().isBlank()
                 ? "cs"
                 : filter.getLanguageCode();
     }
 
     private void saveLanguage(Long chatId, String languageCode) {
-        UserFilterEntity filter = userFilterService.getOrCreate(chatId);
+        UserFilterEntity filter = userFilterService.primary(chatId);
         filter.setLanguageCode(languageCode);
         userFilterService.save(filter);
     }

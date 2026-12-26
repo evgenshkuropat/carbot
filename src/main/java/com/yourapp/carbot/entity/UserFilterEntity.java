@@ -5,7 +5,7 @@ import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "user_filters")
+@Table(name = "user_filters", uniqueConstraints = @UniqueConstraint(columnNames = {"chat_id", "filter_slot"}))
 public class UserFilterEntity {
 
     @Id
@@ -15,8 +15,22 @@ public class UserFilterEntity {
     @Column(name = "language_code", length = 10)
     private String languageCode;
 
-    @Column(nullable = false, unique = true)
+    @Column(name = "chat_id", nullable = false)
     private Long chatId;
+
+    @Column(name = "filter_slot", nullable = false)
+    private int filterSlot = 1;
+    @Column(nullable = false)
+    private int selectedSlot = 1;
+    @Column(nullable = false)
+    private boolean filterReady = true;
+
+    public int getFilterSlot() { return filterSlot; }
+    public void setFilterSlot(int slot) { filterSlot = slot; }
+    public int getSelectedSlot() { return selectedSlot; }
+    public void setSelectedSlot(int slot) { selectedSlot = slot; }
+    public boolean isFilterReady() { return filterReady; }
+    public void setFilterReady(boolean ready) { filterReady = ready; }
 
     @Column(length = 100)
     private String carType;

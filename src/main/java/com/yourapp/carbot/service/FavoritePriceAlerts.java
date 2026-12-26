@@ -29,7 +29,7 @@ public class FavoritePriceAlerts {
                 FROM favorite_cars f
                 JOIN cars c ON c.id=f.car_id
                 JOIN premium_access p ON p.chat_id=f.chat_id
-                LEFT JOIN user_filters u ON u.chat_id=f.chat_id
+                LEFT JOIN user_filters u ON u.chat_id=f.chat_id AND u.filter_slot=1
                 WHERE p.premium_until>CURRENT_TIMESTAMP AND c.listing_status='ACTIVE'
                   AND c.price_value>0 AND (f.tracked_price IS NULL OR f.tracked_price<>c.price_value)
                 ORDER BY f.id
