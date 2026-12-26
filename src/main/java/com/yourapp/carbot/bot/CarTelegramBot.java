@@ -71,6 +71,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
     private final String supportRaiffeisenAccount;
 
     private final Set<Long> adminChatIds;
+    private final CarSelection selection;
 
     public CarTelegramBot(
             @Value("${telegram.bot.token}") String botToken,
@@ -91,6 +92,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             SearchWorkflowService searchWorkflowService,
             UserListingService userListingService,
             CarBotKeyboardFactory keyboardFactory,
+            CarSelection selection,
             MessageService messages,
             @Value("${support.raiffeisen-account:}") String supportRaiffeisenAccount,
             @Value("${telegram.bot.admin-chat-ids:}") String adminChatIdsRaw
@@ -113,6 +115,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         this.searchWorkflowService = searchWorkflowService;
         this.userListingService = userListingService;
         this.keyboardFactory = keyboardFactory;
+        this.selection = selection;
         this.messages = messages;
         this.supportRaiffeisenAccount = supportRaiffeisenAccount;
         this.adminChatIds = parseAdminChatIds(adminChatIdsRaw);
@@ -159,6 +162,10 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
 
             String text = update.getMessage().getText().trim();
             Long chatId = update.getMessage().getChatId();
+            if (chatId > 0 && CarSelection.handles(text)) {
+                selection.handle(chatId, text, lang(chatId), adminChatIds);
+                return;
+            }
 
             String username = update.getMessage().getFrom() != null
                     ? update.getMessage().getFrom().getUserName()
@@ -3213,6 +3220,8 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 + "\n\nДіагностика твого фільтра:\n"
                 + filterDiagnostics
                 + "\n\nАдмін-команди:\n"
+                + "- /admin_picks — заявки на підбір авто\n"
+                + "- /admin_premium ID дні — надати Premium (0 — скасувати)\n"
                 + "- /admin_owner_list — останні оголошення користувачів\n"
                 + "- /admin_incomplete — авто з неповними даними фільтрів";
 
