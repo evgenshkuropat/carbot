@@ -9,6 +9,7 @@ import com.yourapp.carbot.service.CarFilterMatcher;
 import com.yourapp.carbot.service.CarCardFormatter;
 import com.yourapp.carbot.service.AdminDashboardService;
 import com.yourapp.carbot.service.FavoriteCarService;
+import com.yourapp.carbot.service.FavoritePriceHistory;
 import com.yourapp.carbot.service.FilterWorkflowService;
 import com.yourapp.carbot.service.ParserRunStatsService;
 import com.yourapp.carbot.service.SearchWorkflowService;
@@ -63,6 +64,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
     private final CarFilterMatcher carFilterMatcher;
     private final CarCardFormatter carCardFormatter;
     private final FavoriteCarService favoriteCarService;
+    private final FavoritePriceHistory priceHistory;
     private final ParserRunStatsService parserRunStatsService;
     private final SearchWorkflowService searchWorkflowService;
     private final UserListingService userListingService;
@@ -88,6 +90,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             CarFilterMatcher carFilterMatcher,
             CarCardFormatter carCardFormatter,
             FavoriteCarService favoriteCarService,
+            FavoritePriceHistory priceHistory,
             ParserRunStatsService parserRunStatsService,
             SearchWorkflowService searchWorkflowService,
             UserListingService userListingService,
@@ -111,6 +114,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         this.carFilterMatcher = carFilterMatcher;
         this.carCardFormatter = carCardFormatter;
         this.favoriteCarService = favoriteCarService;
+        this.priceHistory = priceHistory;
         this.parserRunStatsService = parserRunStatsService;
         this.searchWorkflowService = searchWorkflowService;
         this.userListingService = userListingService;
@@ -467,6 +471,14 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         String callbackId = update.getCallbackQuery().getId();
 
         answerCallback(callbackId);
+        if (chatId > 0 && data.matches("price_history:[0-9]{1,18}")) {
+            long carId = Long.parseLong(data.substring("price_history:".length()));
+            String language = lang(chatId);
+            String history = priceHistory.display(chatId, carId, language);
+            if (history == null) selection.handle(chatId, "/premium", language, adminChatIds);
+            else sendMessage(chatId, history);
+            return;
+        }
         if (chatId > 0 && ("premium:trial".equals(data) || "premium:pick".equals(data))) {
             selection.handle(chatId, data.equals("premium:trial") ? "/trial" : "/pick", lang(chatId), adminChatIds);
             return;

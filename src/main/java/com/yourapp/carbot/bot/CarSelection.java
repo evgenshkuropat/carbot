@@ -63,16 +63,16 @@ public class CarSelection {
         }
         Labels l = labels(lang);
         List<Long> staff = admins.stream().filter(id -> id > 0).toList();
-        if (staff.isEmpty()) {
-            send(chat, l.unavailable());
-            return;
-        }
         if (text.equals(PremiumAccess.MENU) || parts[0].equals("/premium") || parts[0].equals("/trial")
                 || !premium.activeForUpdate(chat)) {
             premium.show(chat, lang, text.equals("/trial"));
             return;
         }
         List<Request> open = pending("AND chat_id=?", chat);
+        if (staff.isEmpty()) {
+            send(chat, l.unavailable());
+            return;
+        }
         if (!open.isEmpty()) {
             send(chat, l.pending() + open.get(0).id());
             return;

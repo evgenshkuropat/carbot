@@ -22,6 +22,7 @@ public class CarSchedulerService {
     private final ParserRunStatsService parserRunStatsService;
     private final SchedulerDatabaseLock schedulerDatabaseLock;
     private final FavoritePriceAlerts priceAlerts;
+    private final FavoritePriceHistory priceHistory;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
 
@@ -29,7 +30,8 @@ public class CarSchedulerService {
                                CarNotificationService carNotificationService,
                                ParserRunStatsService parserRunStatsService,
                                SchedulerDatabaseLock schedulerDatabaseLock,
-                               FavoritePriceAlerts priceAlerts) {
+                               FavoritePriceAlerts priceAlerts, FavoritePriceHistory priceHistory) {
+        this.priceHistory = priceHistory;
         this.priceAlerts = priceAlerts;
         this.carParserService = carParserService;
         this.carNotificationService = carNotificationService;
@@ -53,6 +55,14 @@ public class CarSchedulerService {
         });
     }
 
+    private void capturePrices() {
+        try {
+            priceHistory.capture();
+        } catch (RuntimeException e) {
+            log.error("Failed to capture favorite prices", e);
+        }
+    }
+
     private void runScheduled(String jobName, Function<Consumer<List<CarEntity>>, List<CarEntity>> fetchCars) {
         String runId = UUID.randomUUID().toString().substring(0, 8);
 
@@ -74,6 +84,7 @@ public class CarSchedulerService {
             }
 
             int[] notificationsSent = {0};
+            capturePrices();
             List<CarEntity> newCars = fetchCars.apply(cars -> {
                 try {
                     notificationsSent[0] += carNotificationService.notifySubscribers(cars);
@@ -82,6 +93,7 @@ public class CarSchedulerService {
                 }
             });
             int newCarsCount = newCars.size();
+            capturePrices();
             try {
                 log.info("[{}] Favorite price alerts sent={}", runId, priceAlerts.check());
             } catch (Exception e) {

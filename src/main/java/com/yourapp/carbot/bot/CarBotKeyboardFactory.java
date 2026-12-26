@@ -703,6 +703,12 @@ public class CarBotKeyboardFactory {
         }
 
         if (favoriteAlreadyAdded) {
+            rows.add(singleButtonRow("📈 " + switch (lang) {
+                case "ru" -> "История цен";
+                case "uk" -> "Історія цін";
+                case "cs" -> "Vývoj ceny";
+                default -> "Price history";
+            }, "price_history:" + carId));
             rows.add(singleButtonRow(
                     "🗑 " + messages.get(lang, "button.removeFavorite"),
                     "fav_remove:" + carId

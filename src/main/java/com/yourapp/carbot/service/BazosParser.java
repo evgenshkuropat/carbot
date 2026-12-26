@@ -230,7 +230,11 @@ public class BazosParser extends AbstractJsoupParser implements CarSourceParser 
         return cars;
     }
 
-    private void pauseAfterAccessBlock(String url) {
+    boolean accessPaused() {
+        return accessBlockedUntil != null && LocalDateTime.now().isBefore(accessBlockedUntil);
+    }
+
+    void pauseAfterAccessBlock(String url) {
         accessBlockedUntil = LocalDateTime.now().plus(ACCESS_BLOCK_COOLDOWN);
         log.warn("BAZOS access blocked at url={}; stopping this run and pausing requests until {}", url, accessBlockedUntil);
     }

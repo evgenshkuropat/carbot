@@ -82,10 +82,10 @@ public class PremiumAccess {
             status = c.expired();
         }
         String tracking = switch (lang) {
-            case "ru" -> "Сохраняйте авто в избранное. Сообщим, когда при обновлении увидим снижение цены.";
-            case "uk" -> "Зберігайте авто в обране. Повідомимо, коли під час оновлення побачимо зниження ціни.";
-            case "cs" -> "Uložte auto do oblíbených. Při zjištění nižší ceny vás upozorníme.";
-            default -> "Save cars to favorites. We'll notify you when we detect a price drop.";
+            case "ru" -> "В избранном доступна история цен. Сообщим, когда заметим снижение цены.";
+            case "uk" -> "В обраному доступна історія цін. Повідомимо, коли помітимо зниження ціни.";
+            case "cs" -> "V oblíbených najdete vývoj ceny. Při zjištění nižší ceny vás upozorníme.";
+            default -> "See price history in favorites. We'll notify you when we detect a price drop.";
         };
         telegram.sendText(chat, MENU + "\n\n" + status + "\n\n" + c.description() + "\n\n📉 " + tracking + "\n\nID " + chat, keyboard);
     }
