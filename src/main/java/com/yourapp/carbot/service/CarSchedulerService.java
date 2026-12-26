@@ -21,13 +21,16 @@ public class CarSchedulerService {
     private final CarNotificationService carNotificationService;
     private final ParserRunStatsService parserRunStatsService;
     private final SchedulerDatabaseLock schedulerDatabaseLock;
+    private final FavoritePriceAlerts priceAlerts;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
 
     public CarSchedulerService(CarParserService carParserService,
                                CarNotificationService carNotificationService,
                                ParserRunStatsService parserRunStatsService,
-                               SchedulerDatabaseLock schedulerDatabaseLock) {
+                               SchedulerDatabaseLock schedulerDatabaseLock,
+                               FavoritePriceAlerts priceAlerts) {
+        this.priceAlerts = priceAlerts;
         this.carParserService = carParserService;
         this.carNotificationService = carNotificationService;
         this.parserRunStatsService = parserRunStatsService;
@@ -79,6 +82,11 @@ public class CarSchedulerService {
                 }
             });
             int newCarsCount = newCars.size();
+            try {
+                log.info("[{}] Favorite price alerts sent={}", runId, priceAlerts.check());
+            } catch (Exception e) {
+                log.error("[{}] Favorite price check failed", runId, e);
+            }
 
             log.info("[{}] Scheduler finished parsing/storing. New cars saved={}",
                     runId, newCarsCount);

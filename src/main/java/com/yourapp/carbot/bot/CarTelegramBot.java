@@ -467,6 +467,10 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         String callbackId = update.getCallbackQuery().getId();
 
         answerCallback(callbackId);
+        if (chatId > 0 && ("premium:trial".equals(data) || "premium:pick".equals(data))) {
+            selection.handle(chatId, data.equals("premium:trial") ? "/trial" : "/pick", lang(chatId), adminChatIds);
+            return;
+        }
 
         if ("browse_next".equals(data)) {
             handleBrowseNext(chatId);
@@ -3221,6 +3225,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 + filterDiagnostics
                 + "\n\nАдмін-команди:\n"
                 + "- /admin_picks — заявки на підбір авто\n"
+                + "- /admin_premium — статистика Premium\n"
                 + "- /admin_premium ID дні — надати Premium (0 — скасувати)\n"
                 + "- /admin_owner_list — останні оголошення користувачів\n"
                 + "- /admin_incomplete — авто з неповними даними фільтрів";

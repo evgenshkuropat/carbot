@@ -30,7 +30,8 @@ public class FavoriteCarService {
             return false;
         }
 
-        if (!carRepository.existsById(carId)) {
+        CarEntity car = carRepository.findById(carId).orElse(null);
+        if (car == null) {
             return false;
         }
 
@@ -41,6 +42,7 @@ public class FavoriteCarService {
         FavoriteCarEntity favorite = new FavoriteCarEntity();
         favorite.setChatId(chatId);
         favorite.setCarId(carId);
+        favorite.setTrackedPrice(car.getPriceValue());
         favorite.setCreatedAt(LocalDateTime.now());
 
         favoriteCarRepository.save(favorite);

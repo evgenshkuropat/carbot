@@ -19,6 +19,12 @@ public class FavoriteCarEntity {
 
     private Long carId;
 
+    private Integer trackedPrice;
+
+    public void setTrackedPrice(Integer price) {
+        trackedPrice = price != null && price > 0 ? price : null;
+    }
+
     private LocalDateTime createdAt;
 
     public Long getId() {

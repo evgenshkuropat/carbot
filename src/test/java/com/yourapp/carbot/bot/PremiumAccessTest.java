@@ -1,0 +1,61 @@
+package com.yourapp.carbot.bot;
+
+import com.yourapp.carbot.service.TelegramDeliveryService;
+import org.junit.jupiter.api.Test;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboard;
+
+import java.time.OffsetDateTime;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class PremiumAccessTest {
+    @Test
+    void trialAndRenewalSurviveSubscriptionChanges() {
+        var ds = new DriverManagerDataSource("jdbc:h2:mem:premium;MODE=PostgreSQL;DB_CLOSE_DELAY=-1");
+        var db = new JdbcTemplate(ds);
+        db.execute("create table telegram_subscribers(chat_id bigint primary key)");
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V2__premium_car_selection.sql")).execute(ds);
+        db.update("insert into telegram_subscribers values (1,?),(2,null)", OffsetDateTime.now().plusDays(2));
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V3__premium_access.sql")).execute(ds);
+        db.execute("CREATE TABLE cars(id BIGINT PRIMARY KEY, price_value INTEGER)");
+        db.execute("CREATE TABLE favorite_cars(chat_id BIGINT, car_id BIGINT)");
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V4__favorite_price_tracking.sql")).execute(ds);
+        var telegram = new TelegramDeliveryService(null, null) {
+            String last;
+            @Override
+            public boolean sendText(Long chat, String text, ReplyKeyboard keyboard) {
+                last = text;
+                return true;
+            }
+        };
+        var premium = new PremiumAccess(db, telegram);
+        var bot = new CarSelection(db, telegram, premium);
+        var staff = Set.of(99L);
+        assertTrue(premium.activeForUpdate(1));
+        bot.handle(2, PremiumAccess.MENU, "ru", staff);
+        assertFalse(premium.activeForUpdate(2));
+        bot.handle(2, "/trial", "ru", staff);
+        assertTrue(telegram.last.contains("Пробный доступ"));
+        String sql = "select premium_until from premium_access where chat_id=2";
+        var end = db.queryForObject(sql, OffsetDateTime.class);
+        assertTrue(end.isAfter(OffsetDateTime.now().plusDays(6)));
+        db.update("delete from telegram_subscribers where chat_id=2");
+        db.update("insert into telegram_subscribers(chat_id) values(2)");
+        bot.handle(2, "/trial", "uk", staff);
+        assertEquals(end, db.queryForObject(sql, OffsetDateTime.class));
+        bot.handle(2, "/pick Praha", "uk", staff);
+        bot.handle(99, "/admin_premium", "ru", staff);
+        assertTrue(telegram.last.contains("активации пробы — 1"));
+        bot.handle(99, "/admin_premium 2 30", "ru", staff);
+        assertEquals(end.plusDays(30), db.queryForObject(sql, OffsetDateTime.class));
+        db.update("update premium_access set premium_until=? where chat_id=2", OffsetDateTime.now().minusDays(1));
+        bot.handle(2, "/trial", "cs", staff);
+        assertFalse(premium.activeForUpdate(2));
+        assertTrue(telegram.last.contains("Přístup skončil"));
+    }
+}

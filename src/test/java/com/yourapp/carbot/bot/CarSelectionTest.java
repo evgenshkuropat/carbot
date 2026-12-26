@@ -30,7 +30,11 @@ class CarSelectionTest {
                 return true;
             }
         };
-        var bot = new CarSelection(db, telegram);
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V3__premium_access.sql")).execute(ds);
+        db.execute("CREATE TABLE cars(id BIGINT PRIMARY KEY, price_value INTEGER)");
+        db.execute("CREATE TABLE favorite_cars(chat_id BIGINT, car_id BIGINT)");
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V4__favorite_price_tracking.sql")).execute(ds);
+        var bot = new CarSelection(db, telegram, new PremiumAccess(db, telegram));
         var admins = Set.of(99L);
         String count = "select count(*) from car_selection_requests";
         bot.handle(42, "/admin_premium 42 30", "ru", admins);

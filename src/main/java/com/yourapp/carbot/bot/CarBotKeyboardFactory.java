@@ -52,6 +52,7 @@ public class CarBotKeyboardFactory {
         row3.add(new KeyboardButton(CarSelection.menu(lang)));
 
         KeyboardRow row4 = new KeyboardRow();
+        row4.add(new KeyboardButton(PremiumAccess.MENU));
         row4.add(new KeyboardButton("🌐 " + messages.get(lang, "menu.language")));
 
         return ReplyKeyboardMarkup.builder()

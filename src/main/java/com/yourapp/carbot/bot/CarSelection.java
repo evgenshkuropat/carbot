@@ -5,7 +5,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Set;
 
@@ -14,23 +13,26 @@ public class CarSelection {
     private final JdbcTemplate db;
     private final TelegramDeliveryService telegram;
 
-    public CarSelection(JdbcTemplate db, TelegramDeliveryService telegram) {
+    private final PremiumAccess premium;
+
+    public CarSelection(JdbcTemplate db, TelegramDeliveryService telegram, PremiumAccess premium) {
+        this.premium = premium;
         this.db = db;
         this.telegram = telegram;
     }
 
-    private record Labels(String button, String locked, String prompt, String pending, String unavailable, String answer) {}
+    private record Labels(String button, String prompt, String pending, String unavailable, String answer) {}
     private static final List<Labels> TEXT = List.of(
-        new Labels("💎 Подбор авто", "Только для Premium. Ваш ID — ",
+        new Labels("💎 Подбор авто",
             "Отправьте /pick и пожелания одним сообщением до 2000 символов. Укажите бюджет в Kč, город, пробег, коробку и задачи. Администратор передаст текст в ChatGPT и пришлёт 3 рекомендации. Не указывайте личные данные.",
             "Заявка на подбор в очереди №", "Подбор временно недоступен.", "Ваш подбор №"),
-        new Labels("💎 Підбір авто", "Лише для Premium. Ваш ID — ",
+        new Labels("💎 Підбір авто",
             "Надішліть /pick і побажання одним повідомленням до 2000 символів. Вкажіть бюджет у Kč, місто, пробіг, коробку й потреби. Адміністратор передасть текст у ChatGPT і надішле 3 рекомендації. Без особистих даних.",
             "Заявка на підбір у черзі №", "Підбір тимчасово недоступний.", "Ваш підбір №"),
-        new Labels("💎 Výběr auta", "Pouze pro Premium. Vaše ID — ",
+        new Labels("💎 Výběr auta",
             "Pošlete /pick a požadavky v jedné zprávě do 2000 znaků. Uveďte rozpočet v Kč, město, nájezd, převodovku a účel. Správce předá text do ChatGPT a pošle 3 doporučení. Bez osobních údajů.",
             "Žádost ve frontě č. ", "Výběr je dočasně nedostupný.", "Váš výběr č. "),
-        new Labels("💎 Car selection", "Premium only. Your ID is ",
+        new Labels("💎 Car selection",
             "Send /pick and your preferences in one message up to 2000 characters. Include budget in Kč, city, mileage, transmission and usage. An admin will share the text with ChatGPT and send 3 recommendations. Omit personal data.",
             "Request queued #", "Selection temporarily unavailable.", "Your selection #"));
 
@@ -41,8 +43,8 @@ public class CarSelection {
     static String menu(String lang) { return labels(lang).button(); }
 
     static boolean handles(String text) {
-        return TEXT.stream().anyMatch(t -> t.button().equals(text))
-                || text.matches("(?s)/(pick|admin_picks|admin_pick|admin_reply|admin_premium)(\\s.*)?");
+        return PremiumAccess.MENU.equals(text) || TEXT.stream().anyMatch(t -> t.button().equals(text))
+                || text.matches("(?s)/(premium|trial|pick|admin_picks|admin_pick|admin_reply|admin_premium)(\\s.*)?");
     }
 
     private record Request(long id, long chat, String language, String wishes) {}
@@ -65,10 +67,9 @@ public class CarSelection {
             send(chat, l.unavailable());
             return;
         }
-        // Serialize submissions for this subscriber, including retries.
-        if (db.queryForList("SELECT chat_id FROM telegram_subscribers WHERE chat_id=? AND premium_until>CURRENT_TIMESTAMP FOR UPDATE",
-                Long.class, chat).isEmpty()) {
-            send(chat, l.locked() + chat);
+        if (text.equals(PremiumAccess.MENU) || parts[0].equals("/premium") || parts[0].equals("/trial")
+                || !premium.activeForUpdate(chat)) {
+            premium.show(chat, lang, text.equals("/trial"));
             return;
         }
         List<Request> open = pending("AND chat_id=?", chat);
@@ -88,6 +89,10 @@ public class CarSelection {
     }
 
     private void admin(long chat, String[] p) {
+        if (p[0].equals("/admin_premium") && p.length == 1) {
+            send(chat, premium.stats());
+            return;
+        }
         if (p[0].equals("/admin_picks")) {
             List<Request> queue = pending("ORDER BY id LIMIT 31");
             StringBuilder list = new StringBuilder("Открытые заявки — ").append(queue.size() > 30 ? "30+" : queue.size());
@@ -102,9 +107,7 @@ public class CarSelection {
             if (p[0].equals("/admin_premium")) {
                 int days = Integer.parseInt(p.length == 3 ? p[2] : "");
                 if (days < 0 || days > 3650) throw new NumberFormatException();
-                int count = db.update("UPDATE telegram_subscribers SET premium_until=? WHERE chat_id=?",
-                        days == 0 ? null : OffsetDateTime.now().plusDays(days), id);
-                send(chat, count == 0 ? "Подписчик не найден" : "Premium · ID " + id + " · дней от сегодня " + days);
+                send(chat, premium.grant(id, days));
                 return;
             }
         } catch (NumberFormatException e) {
