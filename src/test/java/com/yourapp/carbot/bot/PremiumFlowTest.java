@@ -26,6 +26,7 @@ import static org.mockito.Mockito.*;
 class PremiumFlowTest {
     private final Map<Long, List<String>> buttons = new HashMap<>();
     private final Map<Long, String> messages = new HashMap<>();
+    private final Map<Long, InlineKeyboardMarkup> keyboards = new HashMap<>();
     private CarTelegramBot bot;
     private JdbcTemplate db;
     private TrialSurvey survey;
@@ -42,13 +43,15 @@ class PremiumFlowTest {
         db.execute("CREATE TABLE cars(id bigint primary key, price_value int)");
         db.execute("CREATE TABLE favorite_cars(chat_id bigint, car_id bigint, tracked_price int)");
         for (String file : List.of("V2__premium_car_selection", "V3__premium_access", "V7__premium_stars",
-                "V8__premium_bank_requests", "V9__star_payment_review", "V10__premium_analytics", "V11__premium_announcement")) {
+                "V8__premium_bank_requests", "V9__star_payment_review", "V10__premium_analytics", "V11__premium_announcement",
+                "V12__premium_announcement_metrics")) {
             new ResourceDatabasePopulator(new ClassPathResource("db/migration/" + file + ".sql")).execute(ds);
         }
         var delivery = new TelegramDeliveryService(null, null) {
             @Override public boolean sendText(Long chat, String text, ReplyKeyboard keyboard) {
                 if (failDelivery) return false;
                 messages.put(chat, text);
+                if (keyboard instanceof InlineKeyboardMarkup markup) keyboards.put(chat, markup);
                 buttons.put(chat, keyboard instanceof InlineKeyboardMarkup inline
                         ? inline.getKeyboard().stream().flatMap(Collection::stream).map(b -> b.getCallbackData()).toList()
                         : List.of());
@@ -59,13 +62,16 @@ class PremiumFlowTest {
         var filters = mock(UserFilterService.class);
         var profile = new UserFilterEntity();
         profile.setLanguageCode("ru");
-        when(filters.primary(anyLong())).thenReturn(profile);
+        var ukrainian = new UserFilterEntity();
+        ukrainian.setLanguageCode("uk");
+        when(filters.primary(anyLong())).thenAnswer(call -> Long.valueOf(43).equals(call.getArgument(0)) ? ukrainian : profile);
         var premium = new PremiumAccess(db, delivery);
         var selection = new CarSelection(db, delivery, premium);
         ReflectionTestUtils.setField(selection, "bankEnabled", true);
         bot = new CarTelegramBot("test", mock(TelegramClient.class), new BotInputParser(), null, null,
                 delivery, null, filters, null, null, null, null, null, null, null, null, null, null,
-                null, selection, new StarPayments(db, premium), new BankPayments(db, premium, "test/0800", "test/5500"),
+                null, selection, new StarPayments(db, premium), new BankPayments(db, premium, "test/0800", "test/5500",
+                        "https://example.org/privat", "https://example.org/paypal", "https://example.org/revolut"),
                 new PremiumAnalytics(db), survey, new PremiumAnnouncement(db, delivery, Runnable::run),
                 new MessageService(), "", "99");
         ReflectionTestUtils.setField(bot, "bankEnabled", true);
@@ -193,25 +199,99 @@ class PremiumFlowTest {
         assertTrue(messages.get(43L).contains("з’явився"));
         assertFalse(messages.get(43L).contains("7 днів"));
         assertTrue(messages.get(99L).contains("Отправлено: 2"));
-        click(42, buttons.get(42L).get(0));
-        assertTrue(buttons.get(42L).contains("premium:trial"));
+        String open = buttons.get(42L).get(0);
+        assertEquals("premium_launch:open", open);
+        click(42, open);
+        click(42, open);
+        assertTrue(buttons.get(42L).contains("premium_launch:trial"));
         assertNull(until());
+        click(42, "premium_launch:trial");
+        click(42, "premium:trial");
+        click(99, "premium_stats:7");
+        String report = messages.get(99L);
+        assertTrue(report.contains("Нажали кнопку анонса — 1/2 (50.0%)"), report);
+        assertTrue(report.contains("Активировали пробу после отправки — 1/2 (50.0%)"));
+        assertTrue(report.contains("предложение 7 дней — 1/1 (100.0%)"));
+        assertTrue(report.contains("Через анонс / меню или команду — 1 / 0"));
+        assertTrue(report.length() < 4096);
         messages.clear();
         click(99, "premium_launch:send");
         assertEquals(Set.of(99L), messages.keySet());
     }
 
+    @Test void menuTrialDoesNotBecomeDirectAfterAnnouncementClick() {
+        click(99, "premium_launch:send");
+        click(42, "premium_launch:open");
+        click(42, "filter_premium");
+        click(42, "premium:trial");
+        click(42, "premium_launch:trial");
+        click(43, "filter_premium");
+        var report = new PremiumAnalytics(db).report(0);
+        assertTrue(report.contains("Нажали кнопку анонса — 1/2 (50.0%)"));
+        assertTrue(report.contains("Через анонс / меню или команду — 0 / 1"));
+    }
+
+    @Test void legacySendsHaveUnknownSourceAndCumulativeWindowsUseEachSendTime() {
+        var now = OffsetDateTime.now();
+        db.update("UPDATE premium_announcement SET started_at=?", now.minusDays(10));
+        for (long id=1; id<=6; id++) {
+            var sent = now.minusDays(10).plusHours(id);
+            db.update("INSERT INTO premium_announcement_recipients(chat_id,state,sent_at) VALUES (?,?,?)",
+                    id, id == 6 ? "FAILED" : "SENT", sent);
+            int hours = new int[]{24,72,168,169,-1,1}[(int)id-1];
+            db.update("INSERT INTO premium_access(chat_id,trial_started_at) VALUES (?,?)", id, sent.plusHours(hours));
+        }
+        db.update("INSERT INTO premium_bank_requests(chat_id,status,reviewed_at) VALUES (1,'APPROVED',CURRENT_TIMESTAMP),(1,'APPROVED',CURRENT_TIMESTAMP)");
+        db.update("""
+                INSERT INTO premium_star_payments(charge_id,chat_id,stars,granted_until,refunded_at)
+                VALUES ('ok',2,350,CURRENT_TIMESTAMP,NULL),('back',3,350,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+                """);
+        var analytics = new PremiumAnalytics(db);
+        assertTrue(analytics.report(7).contains("за период не запускалась"));
+        var report = analytics.report(30);
+        assertTrue(report.contains("Нажали кнопку анонса — нет данных"));
+        assertTrue(report.contains("активаций без источника — 4"));
+        assertTrue(report.contains("24 ч / 3 дня / 7 дней — 1 / 2 / 3"));
+        assertTrue(report.contains("Оплатили после активации — 2/4 (50.0%)"));
+    }
+
+    @Test void ukrainianMenuAndExternalPaymentLinks() {
+        click(43, "filter_premium");
+        assertEquals(List.of("Спробувати 7 днів безкоштовно", "Оплатити одразу весь період"),
+                keyboards.get(43L).getKeyboard().stream().map(row -> row.get(0).getText()).toList());
+        for (String code : List.of("privat", "paypal", "revolut")) {
+            click(43, "premium:pay");
+            click(43, "bank:method:" + code);
+            assertEquals("https://example.org/" + code, keyboards.get(43L).getKeyboard().get(0).get(0).getUrl());
+            assertTrue(buttons.get(43L).get(1).startsWith("bank:paid:"));
+        }
+        assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM premium_bank_requests", Integer.class));
+        ReflectionTestUtils.setField(bot, "bankEnabled", false);
+        click(43, "premium:pay");
+        assertEquals(List.of("premium:stars", "filter_premium"), buttons.get(43L));
+    }
+
     @Test void bankRequiresOwnerSubmissionAndAdminApproval() {
         click(42, "filter_premium");
-        assertTrue(buttons.get(42L).containsAll(List.of("bank:open", "premium:stars", "premium:trial")));
+        assertEquals(List.of("premium:trial", "premium:pay"), buttons.get(42L));
         assertFalse(buttons.get(42L).contains("premium:pick"));
-        click(42, "bank:open");
+        click(42, "premium:pay");
+        assertEquals(List.of("bank:method:rb", "bank:method:cs", "bank:method:privat", "bank:method:paypal",
+                "bank:method:revolut", "premium:stars", "filter_premium"), buttons.get(42L));
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM premium_bank_requests", Integer.class));
+        click(42, "bank:method:cs");
+        assertTrue(messages.get(42L).contains("test/0800"));
+        click(42, "bank:method:rb");
+        assertTrue(messages.get(42L).contains("test/5500"));
+        assertFalse(messages.get(42L).contains("test/0800"));
         assertTrue(messages.get(42L).contains("99 Kč"));
         String paid = buttons.get(42L).get(0);
         click(43, paid);
         assertFalse(buttons.containsKey(99L));
         click(42, paid);
         String approve = buttons.get(99L).get(0);
+        click(42, "premium:pay");
+        assertTrue(buttons.get(42L).isEmpty());
         click(42, approve);
         assertNull(until());
         click(99, approve);

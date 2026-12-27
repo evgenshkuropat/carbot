@@ -47,7 +47,7 @@ public class PremiumAccess {
                     📉 Історія цін в обраному — переглядайте, як змінювалася ціна авто.
                     🔔 Сповіщення про знижки — повідомимо, коли продавець знизить ціну.
                     🚗 Допомога з підбором авто за вашим бюджетом і побажаннями.""",
-                    "Пробний доступ", "Діє до ", "🎁 Спробувати безкоштовно на 7 днів", "Термін доступу минув.",
+                    "Пробний доступ", "Діє до ", "Спробувати 7 днів безкоштовно", "Термін доступу минув.",
                     "Після перевірки оплати додамо 30 днів Premium. Без автопродовження.");
             case "cs" -> new Copy("30 dní", """
                     💎 Ušetřete čas i peníze při hledání auta
@@ -88,6 +88,10 @@ public class PremiumAccess {
     }
 
     void show(long chat, String lang, boolean activate, boolean bankEnabled) {
+        show(chat, lang, activate, bankEnabled, false);
+    }
+
+    void show(long chat, String lang, boolean activate, boolean bankEnabled, boolean fromAnnouncement) {
         if (!subscriber(chat)) {
             telegram.sendText(chat, MENU + "\n/start", null);
             return;
@@ -100,12 +104,18 @@ public class PremiumAccess {
             startTracking(chat);
             db.update("INSERT INTO premium_access(chat_id,trial_started_at,premium_until,is_trial) VALUES (?,?,?,TRUE)",
                     chat, now, access.until());
+            if (fromAnnouncement) {
+                db.update("""
+                        UPDATE premium_announcement_recipients SET direct_trial=TRUE
+                        WHERE chat_id=? AND state='SENT' AND trial_offered=TRUE AND clicked_at IS NOT NULL
+                        """, chat);
+            }
         }
         String status;
         InlineKeyboardMarkup keyboard = null;
         if (access == null) {
             status = "";
-            keyboard = button(c.start(), "premium:trial");
+            keyboard = button(c.start(), fromAnnouncement ? "premium_launch:trial" : "premium:trial");
         } else if (access.until() != null && access.until().isAfter(now)) {
             status = (access.trial() ? c.trial() : "Premium") + " · " + c.until() + DATE.format(access.until()) + " · /filters";
             keyboard = button(CarSelection.menu(lang), "premium:pick");
@@ -114,8 +124,13 @@ public class PremiumAccess {
         }
         var rows = new java.util.ArrayList<InlineKeyboardRow>();
         if (keyboard != null) rows.addAll(keyboard.getKeyboard());
-        rows.addAll(button(StarPayments.offer(lang), "premium:stars").getKeyboard());
-        if (bankEnabled) rows.addAll(button(BankPayments.copy(lang).offer(), "bank:open").getKeyboard());
+        String pay = switch (lang) {
+            case "uk" -> "Оплатити одразу весь період";
+            case "ru" -> "Оплатить сразу весь период";
+            case "cs" -> "Zaplatit celé období najednou";
+            default -> "Pay for the full period now";
+        };
+        rows.addAll(button(pay, "premium:pay").getKeyboard());
         keyboard = InlineKeyboardMarkup.builder().keyboard(rows).build();
         String price = (bankEnabled ? "99 Kč / " : "") + StarPayments.PRICE + " ⭐";
         String heading = "⭐ PREMIUM — " + price + " · " + c.period();

@@ -129,20 +129,27 @@ public class PremiumAnnouncement {
                         UPDATE premium_announcement_recipients SET state='SENDING', attempted_at=CURRENT_TIMESTAMP
                         WHERE chat_id=? AND state='WAITING'
                         """, chat) == 0) continue;
-                var texts = db.query("""
+                record Offer(String language, boolean eligible) {}
+                var offers = db.query("""
                         SELECT COALESCE(NULLIF(f.language_code,''),'cs'), p.chat_id IS NULL
                         FROM telegram_subscribers s
                         LEFT JOIN user_filters f ON f.chat_id=s.chat_id AND f.filter_slot=1
                         LEFT JOIN premium_access p ON p.chat_id=s.chat_id
                         WHERE s.chat_id=? AND NOT s.notifications_paused
-                        """, (r,i) -> message(r.getString(1), r.getBoolean(2)), chat);
-                if (texts.isEmpty()) {
+                        """, (r,i) -> new Offer(r.getString(1), r.getBoolean(2)), chat);
+                if (offers.isEmpty()) {
                     db.update("UPDATE premium_announcement_recipients SET state='SKIPPED' WHERE chat_id=?", chat);
                     continue;
                 }
-                boolean sent = telegram.sendText(chat, texts.get(0), PremiumAccess.button("Premium", "filter_premium"));
-                db.update(sent ? "UPDATE premium_announcement_recipients SET state='SENT',sent_at=CURRENT_TIMESTAMP WHERE chat_id=?"
-                        : "UPDATE premium_announcement_recipients SET state='FAILED' WHERE chat_id=?", chat);
+                var offer = offers.get(0);
+                boolean sent = telegram.sendText(chat, message(offer.language(), offer.eligible()),
+                        PremiumAccess.button(PremiumAccess.BUTTON, "premium_launch:open"));
+                if (sent) {
+                    db.update("""
+                            UPDATE premium_announcement_recipients
+                            SET state='SENT',sent_at=CURRENT_TIMESTAMP,trial_offered=? WHERE chat_id=?
+                            """, offer.eligible(), chat);
+                } else db.update("UPDATE premium_announcement_recipients SET state='FAILED' WHERE chat_id=?", chat);
                 try { Thread.sleep(200); }
                 catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();

@@ -61,6 +61,17 @@ public class CarSelection {
     }
 
     @Transactional
+    public void fromAnnouncement(long chat, String lang, boolean activate, Set<Long> admins) {
+        if (!activate) {
+            db.update("""
+                    UPDATE premium_announcement_recipients SET clicked_at=CURRENT_TIMESTAMP
+                    WHERE chat_id=? AND state='SENT' AND trial_offered IS NOT NULL AND clicked_at IS NULL
+                    """, chat);
+        }
+        premium.show(chat, lang, activate, bankEnabled && admins.stream().anyMatch(id -> id > 0), true);
+    }
+
+    @Transactional
     public void handle(long chat, String text, String lang, Set<Long> admins) {
         String[] parts = text.split("\\s+", 3);
         if (text.startsWith("/admin_")) {

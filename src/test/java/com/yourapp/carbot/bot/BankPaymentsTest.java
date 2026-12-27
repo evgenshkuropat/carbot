@@ -25,7 +25,7 @@ class BankPaymentsTest {
             new ResourceDatabasePopulator(new ClassPathResource("db/migration/" + file + ".sql")).execute(ds);
         }
         var premium = new PremiumAccess(db, null);
-        var bank = new BankPayments(db, premium, "test/0800", "test/5500");
+        var bank = new BankPayments(db, premium, "test/0800", "test/5500", "", "", "");
         tx.executeWithoutResult(status -> {
             assertNull(bank.open(999));
             var request = bank.open(42);

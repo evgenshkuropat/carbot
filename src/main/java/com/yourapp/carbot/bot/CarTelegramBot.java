@@ -653,6 +653,37 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         sendMessage(chat, analytics.report(days), InlineKeyboardMarkup.builder().keyboard(List.of(row)).build());
     }
 
+    private boolean paymentPending(long chat) {
+        return bank.awaitingReview(chat) || !stars.pending(chat).isEmpty();
+    }
+
+    private void showPaymentMethods(long chat) {
+        String language = lang(chat);
+        if (paymentPending(chat)) {
+            sendMessage(chat, BankPayments.copy(language).pending() + "\n/paysupport");
+            return;
+        }
+        if (adminChatIds.stream().noneMatch(id -> id > 0)) {
+            sendMessage(chat, "⚠️ AutoCZ Premium · /paysupport");
+            return;
+        }
+        var rows = new ArrayList<org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow>();
+        if (bankEnabled) {
+            for (var method : bank.methods()) {
+                rows.addAll(PremiumAccess.button(method.label() + " · 99 Kč", "bank:method:" + method.code()).getKeyboard());
+            }
+        }
+        rows.addAll(PremiumAccess.button("⭐ Telegram Stars · " + StarPayments.PRICE, "premium:stars").getKeyboard());
+        rows.addAll(PremiumAccess.button("⬅️ Premium", "filter_premium").getKeyboard());
+        String prompt = switch (language) {
+            case "uk" -> "Оберіть спосіб оплати Premium на 30 днів";
+            case "ru" -> "Выберите способ оплаты Premium на 30 дней";
+            case "cs" -> "Vyberte způsob platby za Premium na 30 dní";
+            default -> "Choose how to pay for 30 days of Premium";
+        };
+        sendMessage(chat, "💎 " + prompt, InlineKeyboardMarkup.builder().keyboard(rows).build());
+    }
+
     private void handleBank(long chat, String data) {
         var copy = BankPayments.copy(lang(chat));
         if (data.matches("bank:(yes|no):[0-9]{1,10}")) {
@@ -678,17 +709,37 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             adminChatIds.stream().filter(id -> id > 0).forEach(id -> sendBankReview(id, request));
             return;
         }
-        if (!bankEnabled || adminChatIds.stream().noneMatch(id -> id > 0) || !data.equals("bank:open")) {
+        if ("bank:open".equals(data)) {
+            showPaymentMethods(chat);
+            return;
+        }
+        var method = bank.methods().stream().filter(m -> data.equals("bank:method:" + m.code())).findFirst().orElse(null);
+        if (!bankEnabled || adminChatIds.stream().noneMatch(id -> id > 0) || method == null) {
             sendMessage(chat, "/premium · /paysupport");
+            return;
+        }
+        if (!stars.pending(chat).isEmpty()) {
+            sendMessage(chat, copy.pending() + "\n/paysupport");
             return;
         }
         var request = bank.open(chat);
         if (request != null && request.status().equals("OPEN")) analytics.record(chat, PremiumAnalytics.Event.BANK);
         if (request == null) sendMessage(chat, "/start · /paysupport");
         else if ("PENDING".equals(request.status())) sendMessage(chat, copy.pending() + " VS " + request.id());
-        else sendMessage(chat, "AutoCZ Premium\n" + copy.instructions() + "\n\n" + bank.accounts()
-                + "\nVariabilní symbol (VS) " + request.id() + "\n/paysupport",
-                PremiumAccess.button(copy.paid(), "bank:paid:" + request.id()));
+        else {
+            var rows = new ArrayList<>(PremiumAccess.button(copy.paid(), "bank:paid:" + request.id()).getKeyboard());
+            if (method.online()) {
+                var link = new org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow();
+                link.add(org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton.builder()
+                        .text(method.label()).url(method.destination()).build());
+                rows.add(0, link);
+            }
+            rows.addAll(PremiumAccess.button("⬅️", "premium:pay").getKeyboard());
+            sendMessage(chat, "💎 AutoCZ Premium · " + method.label() + "\n\n" + copy.instructions()
+                    + (method.online() ? "" : "\n\n" + method.destination())
+                    + "\nVariabilní symbol (VS) " + request.id() + "\n/paysupport",
+                    InlineKeyboardMarkup.builder().keyboard(rows).build());
+        }
     }
 
     private void handleCallback(Update update) throws Exception {
@@ -698,6 +749,14 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         String callbackId = update.getCallbackQuery().getId();
 
         answerCallback(callbackId);
+        if ("premium_launch:open".equals(data) || "premium_launch:trial".equals(data)) {
+            if (chatId <= 0 || !chatId.equals(update.getCallbackQuery().getFrom().getId())) return;
+            boolean activate = "premium_launch:trial".equals(data);
+            selection.fromAnnouncement(chatId, lang(chatId), activate, adminChatIds);
+            if (!activate) analytics.record(chatId, PremiumAnalytics.Event.OPEN);
+            analytics.record(chatId, PremiumAnalytics.Event.ACTIVE);
+            return;
+        }
         if ("premium_launch:send".equals(data)) {
             if (chatId <= 0 || !isAdmin(chatId) || !chatId.equals(update.getCallbackQuery().getFrom().getId())) return;
             if (announcement.enqueue(chatId)) {
@@ -725,12 +784,16 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             }
             return;
         }
+        if ("premium:pay".equals(data)) {
+            if (chatId > 0 && chatId.equals(update.getCallbackQuery().getFrom().getId())) showPaymentMethods(chatId);
+            return;
+        }
         if (data != null && data.startsWith("bank:")) {
             if (chatId > 0 && chatId.equals(update.getCallbackQuery().getFrom().getId())) handleBank(chatId, data);
             return;
         }
         if (chatId > 0 && "premium:stars".equals(data) && chatId.equals(update.getCallbackQuery().getFrom().getId())) {
-            if (!stars.pending(chatId).isEmpty()) {
+            if (paymentPending(chatId)) {
                 sendMessage(chatId, BankPayments.copy(lang(chatId)).pending() + "\n/paysupport");
                 return;
             }

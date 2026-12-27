@@ -120,9 +120,61 @@ public class PremiumAnalytics {
                 + "\nПодбор · запросили / получили / повторили — " + requests.size() + " / " + answered.size()
                 + " / " + requests.values().stream().filter(n -> n>1).count()
                 + "\nАктивны / дошли до дня\n" + activity
+                + announcementResults(since, now, trials, buyers)
                 + "\n\nОпросы, отправленные за период"
                 + surveyResults("benefit", "Что понравилось", since)
                 + surveyResults("reason", "Почему не продлили", since);
+    }
+
+    private static String ratio(int count, int total) {
+        return total == 0 ? "нет данных" : String.format(Locale.ROOT, "%d/%d (%.1f%%)", count, total, 100.0 * count / total);
+    }
+
+    private String announcementResults(OffsetDateTime since, OffsetDateTime now,
+                                       Map<Long, OffsetDateTime> trials, Set<Long> buyers) {
+        record Recipient(long chat, String state, OffsetDateTime sent, Boolean offered, boolean clicked, boolean direct) {}
+        var audience = db.query("""
+                SELECT r.chat_id,r.state,r.sent_at,r.trial_offered,r.clicked_at IS NOT NULL,r.direct_trial
+                FROM premium_announcement_recipients r CROSS JOIN premium_announcement a
+                WHERE a.id=1 AND a.started_at>=?
+                """, (r,i) -> new Recipient(r.getLong(1), r.getString(2), r.getObject(3, OffsetDateTime.class),
+                r.getObject(4, Boolean.class), r.getBoolean(5), r.getBoolean(6)), since);
+        String header = "\n\n📢 Рассылка Premium";
+        if (audience.isEmpty()) return header + " · за период не запускалась";
+        int sent = 0, failed = 0, tracked = 0, clicked = 0, offered = 0, started = 0;
+        int direct = 0, standard = 0, paid = 0, day = 0, three = 0, week = 0, partial = 0;
+        for (var user : audience) {
+            if ("FAILED".equals(user.state())) failed++;
+            if (!"SENT".equals(user.state()) || user.sent() == null) continue;
+            sent++;
+            if (user.offered() != null) {
+                tracked++;
+                if (user.clicked()) clicked++;
+                if (user.offered()) offered++;
+            }
+            if (now.isBefore(user.sent().plusDays(7))) partial++;
+            var start = trials.get(user.chat());
+            if (start == null || start.isBefore(user.sent()) || start.isAfter(now)) continue;
+            started++;
+            if (user.direct()) direct++;
+            else if (user.offered() != null) standard++;
+            if (buyers.contains(user.chat())) paid++;
+            var elapsed = Duration.between(user.sent(), start);
+            if (elapsed.compareTo(Duration.ofHours(24)) <= 0) day++;
+            if (elapsed.compareTo(Duration.ofDays(3)) <= 0) three++;
+            if (elapsed.compareTo(Duration.ofDays(7)) <= 0) week++;
+        }
+        return header + " · с момента отправки каждому"
+                + "\nВ списке / отправлено / ошибок — " + audience.size() + " / " + sent + " / " + failed
+                + "\nНажали кнопку анонса — " + ratio(clicked, tracked)
+                + "\nАктивировали пробу после отправки — " + ratio(started, sent)
+                + "\nИз получивших предложение 7 дней — " + ratio(direct + standard, offered)
+                + "\nЧерез анонс / меню или команду — " + (tracked == 0 ? "нет данных" : direct + " / " + standard)
+                + (tracked < sent ? "\nСтарые отправки без учёта кликов — " + (sent - tracked)
+                + ", активаций без источника — " + (started - direct - standard) : "")
+                + "\nАктивации за 24 ч / 3 дня / 7 дней — " + day + " / " + three + " / " + week
+                + (partial > 0 ? "\nЕщё не прошло 7 дней у " + partial + " получателей" : "")
+                + "\nОплатили после активации — " + ratio(paid, started);
     }
 
     private String surveyResults(String question, String title, OffsetDateTime since) {
