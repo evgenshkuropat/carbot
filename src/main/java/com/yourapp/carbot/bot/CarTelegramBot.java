@@ -1749,19 +1749,12 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             }
         }
 
-        if (filter.getBrand() != null && filter.getBrand().contains(",")) {
+        if (filter.getBrand() != null && !filter.getBrand().isBlank()) {
             switch (lang) {
-                case "ru" -> sb.append("• либо добавьте ещё несколько марок\n");
-                case "uk" -> sb.append("• або додайте ще кілька марок\n");
-                case "cs" -> sb.append("• nebo přidejte ještě několik značek\n");
-                default -> sb.append("• or add a few more brands\n");
-            }
-        } else if (filter.getBrand() != null && !filter.getBrand().isBlank()) {
-            switch (lang) {
-                case "ru" -> sb.append("• попробуйте выбрать несколько марок вместо одной\n");
-                case "uk" -> sb.append("• спробуйте вибрати кілька марок замість однієї\n");
-                case "cs" -> sb.append("• zkuste vybrat více značek místo jedné\n");
-                default -> sb.append("• try selecting multiple brands instead of one\n");
+                case "ru" -> sb.append("• попробуйте выбрать другую марку\n");
+                case "uk" -> sb.append("• спробуйте вибрати іншу марку\n");
+                case "cs" -> sb.append("• zkuste vybrat jinou značku\n");
+                default -> sb.append("• try a different brand\n");
             }
         }
 

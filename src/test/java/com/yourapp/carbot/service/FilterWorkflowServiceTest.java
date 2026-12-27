@@ -15,6 +15,33 @@ class FilterWorkflowServiceTest {
     private final FilterWorkflowService service = new FilterWorkflowService(userFilterService);
 
     @Test
+    void replacesBrandAndClearsOnlyThePreviousModelsQuery() {
+        var filter = filter();
+        when(userFilterService.getOrCreate(11L)).thenReturn(filter);
+        service.toggleBrand(11L, "BMW");
+        filter.setModelQuery("X5");
+        service.toggleBrand(11L, "BMW");
+        assertThat(filter.getModelQuery()).isEqualTo("X5");
+        service.toggleBrand(11L, "AUDI");
+        assertThat(filter.getBrand()).isEqualTo("AUDI");
+        assertThat(filter.getModelQuery()).isNull();
+        service.toggleBrand(11L, "BMW,FORD");
+        assertThat(filter.getBrand()).isEqualTo("AUDI");
+        service.clearBrands(11L, false);
+        assertThat(filter.getBrand()).isNull();
+    }
+
+    @Test
+    void readsOnlyFirstBrandFromLegacyFilter() throws Exception {
+        var filter = filter();
+        var field = UserFilterEntity.class.getDeclaredField("brand");
+        field.setAccessible(true);
+        field.set(filter, "BMW,AUDI");
+        assertThat(filter.getBrand()).isEqualTo("BMW");
+        assertThat(field.get(filter)).isEqualTo("BMW,AUDI");
+    }
+
+    @Test
     void togglesMultipleCarTypesWithoutDuplicates() {
         UserFilterEntity filter = filter();
         when(userFilterService.getOrCreate(11L)).thenReturn(filter);

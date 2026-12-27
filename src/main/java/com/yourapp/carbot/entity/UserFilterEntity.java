@@ -109,11 +109,18 @@ public class UserFilterEntity {
     }
 
     public String getBrand() {
-        return brand;
+        // Legacy filters stored brands in selection order, separated by commas.
+        return firstBrand(brand);
     }
 
     public void setBrand(String brand) {
-        this.brand = brand;
+        this.brand = firstBrand(brand);
+    }
+
+    private static String firstBrand(String value) {
+        if (value == null || !value.contains(",")) return value;
+        return java.util.Arrays.stream(value.split(","))
+                .map(String::trim).filter(s -> !s.isEmpty()).findFirst().orElse(null);
     }
 
     public String getModelQuery() {

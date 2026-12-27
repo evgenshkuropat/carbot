@@ -738,7 +738,7 @@ public class BazosParser extends AbstractJsoupParser implements CarSourceParser 
 
     private Integer extractPriceFromKcPattern(String text) {
         Matcher matcher = Pattern.compile(
-                "(?i)(?<![\\d.,])\\b([0-9]{1,3}(?:[\\s\\.][0-9]{3})+|[0-9]{5,7})\\s*(?:,-)?\\s*(?:kč|kc|czk)\\b"
+                "(?iU)(?<![\\d.,])\\b([0-9]{1,3}(?:[\\s\\.][0-9]{3})+|[0-9]{5,7})\\s*(?:,-)?\\s*(?:kč|kc|czk)\\b"
         ).matcher(text);
 
         while (matcher.find()) {
@@ -1216,7 +1216,7 @@ public class BazosParser extends AbstractJsoupParser implements CarSourceParser 
                 && Pattern.compile("\\b1[\\.,]2\\b", Pattern.CASE_INSENSITIVE).matcher(source).find()) {
             return "PETROL";
         }
-        if (source.contains(" qashqai ") && containsAny(source, " dig-t ", " dig t ")) {
+        if (source.contains(" qashqai ") && source.matches(".*(?<![a-z])dig[- ]?t\\b.*")) {
             return "PETROL";
         }
         if (containsAny(source, " megane e-tech ", " megane e tech ", " mégane e-tech ", " mégane e tech ")
@@ -1283,7 +1283,7 @@ public class BazosParser extends AbstractJsoupParser implements CarSourceParser 
             return "CNG";
         }
 
-        if (containsAny(source, " e-tec ", " e tec ", " etec ") || compact.contains("etec")) {
+        if (containsAny(source, " e-tec ", " e tec ", " etec ") || source.matches(".*\\d[.,]\\d\\s*e[- ]?tec\\b.*")) {
             return "HYBRID";
         }
 
@@ -1953,7 +1953,7 @@ public class BazosParser extends AbstractJsoupParser implements CarSourceParser 
 
         return containsAny(source, " twin spark ", " twinspark ", " 6ti rychl ", " 6ti rychlost ", " 6-ti rychl ", " 6-ti rychlost ", " 6 rychl ", " 6 rychlost ",
                 " alfa romeo 159 ", " alfa 159 ", " alfa romeo 147 ", " alfa 147 ", " giulietta ", " giuletta ", " guilietta ",
-                " gtv ", " brera ", " alfa romeo gt ", " gt coupe ", " alfa romeo sportwagon ", " mito ", " alfa 33 ",
+                " gtv ", " brera ", " alfa romeo gt ", " gt coupe ", " alfa romeo sportwagon ", " mito ", " alfa 33 ", " alfa romeo 33 ",
                 " accord ", " civic ", " crx ", " delsol ", " cr-v ", " cr v ", " crv ",
                 " peugeot 107 ", " peugeot 206 ", " peugeot 207 ", " peugeot 208 ", " peugeot 301 ",
                 " peugeot 2008 ", " peugeot 407 ", " partner tepee ",
@@ -2037,7 +2037,8 @@ public class BazosParser extends AbstractJsoupParser implements CarSourceParser 
             return "MANUAL";
         }
 
-        if (tokens.contains(" 6rychl ") || tokens.contains(" 6ti ") || tokens.contains(" mech ")) {
+        if (tokens.contains(" 6rychl ") || tokens.contains(" 6ti ") || tokens.contains(" mech ")
+                || source.matches("(?U).*\\b6[- ]?ti\\s+rychlostn[ií]\\b.*")) {
             return "MANUAL";
         }
 
@@ -2490,7 +2491,7 @@ public class BazosParser extends AbstractJsoupParser implements CarSourceParser 
         if (containsAny(titleSource, " tonale ")) return "SUV";
         if (containsAny(titleSource, " a6 c7 allroad ")) return "WAGON";
         if (containsAny(titleSource, " a8l ")) return "SEDAN";
-        if (titleSource.contains("206sw")) return "WAGON";
+        if (titleSource.matches(".*\\b206\\s*sw(?=\\d|\\b).*")) return "WAGON";
 
         if (containsAny(titleSource, " marco polo ", " tridy v ", " třídy v ", " v klasse ", " v-klasse ")) {
             return "MINIVAN";
@@ -3656,6 +3657,11 @@ public class BazosParser extends AbstractJsoupParser implements CarSourceParser 
 
         if (looksClearlyCommercialBody(source)) {
             return true;
+        }
+
+        if (repairedTitleSource.contains(" sprinter ")
+                && containsAny(repairedTitleSource, " tourer ", " passenger ", " 7 mist ", " 8 mist ", " 9 mist ")) {
+            return false;
         }
 
         if (looksLikePassengerCarModel(title)) {

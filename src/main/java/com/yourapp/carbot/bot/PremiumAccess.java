@@ -15,6 +15,7 @@ import java.util.List;
 @Component
 public class PremiumAccess {
     static final String MENU = "💎 AutoCZ Premium";
+    static final String BUTTON = "Premium";
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm z")
             .withZone(ZoneId.of("Europe/Prague"));
     private final JdbcTemplate db;
@@ -28,13 +29,13 @@ public class PremiumAccess {
     private record Copy(String description, String trial, String until, String start, String expired, String free) {}
     private static Copy copy(String lang) {
         return switch (lang) {
-            case "ru" -> new Copy("Персональный подбор с помощью ChatGPT. Администратор пришлёт до 3 вариантов по вашим пожеланиям.",
+            case "ru" -> new Copy("Помощь с подбором авто под ваш бюджет",
                     "Пробный доступ", "Действует до ", "🎁 Попробовать бесплатно на 7 дней", "Доступ истёк. Продлите доступ кнопкой ниже.", "Бесплатный тариф");
-            case "uk" -> new Copy("Персональний підбір за допомогою ChatGPT. Адміністратор надішле до 3 варіантів за вашими побажаннями.",
+            case "uk" -> new Copy("Допомога з підбором авто під ваш бюджет",
                     "Пробний доступ", "Діє до ", "🎁 Спробувати безкоштовно на 7 днів", "Доступ завершено. Продовжте доступ кнопкою нижче.", "Безкоштовний тариф");
-            case "cs" -> new Copy("Osobní výběr s pomocí ChatGPT. Správce pošle až 3 návrhy podle vašich požadavků.",
+            case "cs" -> new Copy("Pomoc s výběrem auta podle vašeho rozpočtu",
                     "Zkušební přístup", "Platí do ", "🎁 Vyzkoušet na 7 dní zdarma", "Přístup skončil. Prodloužit můžete tlačítkem níže.", "Bezplatný tarif");
-            default -> new Copy("Personal car selection with ChatGPT. An admin will send up to 3 recommendations based on your preferences.",
+            default -> new Copy("Help finding a car within your budget",
                     "Trial", "Valid until ", "🎁 Try free for 7 days", "Access ended. Use the button below to renew.", "Free plan");
         };
     }
@@ -87,19 +88,19 @@ public class PremiumAccess {
         if (bankEnabled) rows.addAll(button(BankPayments.copy(lang).offer(), "bank:open").getKeyboard());
         keyboard = InlineKeyboardMarkup.builder().keyboard(rows).build();
         String tracking = switch (lang) {
-            case "ru" -> "В избранном доступна история цен. Сообщим, когда заметим снижение цены.";
-            case "uk" -> "В обраному доступна історія цін. Повідомимо, коли помітимо зниження ціни.";
-            case "cs" -> "V oblíbených najdete vývoj ceny. Při zjištění nižší ceny vás upozorníme.";
-            default -> "See price history in favorites. We'll notify you when we detect a price drop.";
+            case "ru" -> "История цен в избранном\n🔔 Уведомления о снижении цены";
+            case "uk" -> "Історія цін в обраному\n🔔 Сповіщення про зниження ціни";
+            case "cs" -> "Historie cen u oblíbených aut\n🔔 Upozornění na pokles ceny";
+            default -> "Price history for your favorites\n🔔 Price drop alerts";
         };
         String filters = switch (lang) {
-            case "ru" -> "До 5 независимых фильтров";
-            case "uk" -> "До 5 незалежних фільтрів";
-            case "cs" -> "Až 5 nezávislých filtrů";
-            default -> "Up to 5 independent filters";
+            case "ru" -> "Бесплатно — 1 фильтр поиска\n\n💎 С Premium\n📋 До 5 независимых фильтров";
+            case "uk" -> "Безкоштовно — 1 фільтр пошуку\n\n💎 З Premium\n📋 До 5 незалежних фільтрів";
+            case "cs" -> "Zdarma — 1 filtr vyhledávání\n\n💎 S Premium\n📋 Až 5 nezávislých filtrů";
+            default -> "Free — 1 search filter\n\n💎 With Premium\n📋 Up to 5 independent filters";
         };
-        telegram.sendText(chat, MENU + "\n\n" + status + "\n\n" + c.description() + "\n\n📉 " + tracking
-                + "\n\n📋 " + filters + " /filters\n\n" + StarPayments.terms(lang) + "\n/paysupport · ID " + chat, keyboard);
+        telegram.sendText(chat, MENU + "\n" + status + "\n\n" + filters + " /filters\n🚗 " + c.description()
+                + "\n📉 " + tracking + "\n\n" + StarPayments.terms(lang) + "\n/paysupport · ID " + chat, keyboard);
     }
 
     private void startTracking(long chat) {

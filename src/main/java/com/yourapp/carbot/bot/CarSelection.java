@@ -24,16 +24,16 @@ public class CarSelection {
     private record Labels(String button, String prompt, String pending, String unavailable, String answer) {}
     private static final List<Labels> TEXT = List.of(
         new Labels("💎 Подбор авто",
-            "Отправьте /pick и пожелания одним сообщением до 2000 символов. Укажите бюджет в Kč, город, пробег, коробку и задачи. Администратор передаст текст в ChatGPT и пришлёт 3 рекомендации. Не указывайте личные данные.",
+            "Укажите бюджет в Kč, город, желаемый пробег, коробку и другие пожелания. Отправьте их одной командой /pick до 2000 символов. Не добавляйте личные данные.",
             "Заявка на подбор в очереди №", "Подбор временно недоступен.", "Ваш подбор №"),
         new Labels("💎 Підбір авто",
-            "Надішліть /pick і побажання одним повідомленням до 2000 символів. Вкажіть бюджет у Kč, місто, пробіг, коробку й потреби. Адміністратор передасть текст у ChatGPT і надішле 3 рекомендації. Без особистих даних.",
+            "Вкажіть бюджет у Kč, місто, бажаний пробіг, коробку та інші побажання. Надішліть їх однією командою /pick до 2000 символів. Без особистих даних.",
             "Заявка на підбір у черзі №", "Підбір тимчасово недоступний.", "Ваш підбір №"),
         new Labels("💎 Výběr auta",
-            "Pošlete /pick a požadavky v jedné zprávě do 2000 znaků. Uveďte rozpočet v Kč, město, nájezd, převodovku a účel. Správce předá text do ChatGPT a pošle 3 doporučení. Bez osobních údajů.",
+            "Uveďte rozpočet v Kč, město, nájezd, převodovku a další přání. Pošlete je příkazem /pick do 2000 znaků. Bez osobních údajů.",
             "Žádost ve frontě č. ", "Výběr je dočasně nedostupný.", "Váš výběr č. "),
         new Labels("💎 Car selection",
-            "Send /pick and your preferences in one message up to 2000 characters. Include budget in Kč, city, mileage, transmission and usage. An admin will share the text with ChatGPT and send 3 recommendations. Omit personal data.",
+            "Include your budget in Kč, city, preferred mileage, transmission and other preferences. Send one /pick message of up to 2000 characters. Leave out personal details.",
             "Request queued #", "Selection temporarily unavailable.", "Your selection #"));
 
     private static Labels labels(String lang) {
@@ -42,8 +42,14 @@ public class CarSelection {
 
     static String menu(String lang) { return labels(lang).button(); }
 
+    // Older Telegram reply keyboards can still send either of the former labels.
+    private static boolean opensPremium(String text) {
+        return PremiumAccess.BUTTON.equals(text) || PremiumAccess.MENU.equals(text)
+                || TEXT.stream().anyMatch(t -> t.button().equals(text));
+    }
+
     static boolean handles(String text) {
-        return PremiumAccess.MENU.equals(text) || TEXT.stream().anyMatch(t -> t.button().equals(text))
+        return opensPremium(text)
                 || text.matches("(?s)/(premium|trial|pick|admin_picks|admin_pick|admin_reply|admin_premium)(\\s.*)?");
     }
 
@@ -63,7 +69,7 @@ public class CarSelection {
         }
         Labels l = labels(lang);
         List<Long> staff = admins.stream().filter(id -> id > 0).toList();
-        if (text.equals(PremiumAccess.MENU) || parts[0].equals("/premium") || parts[0].equals("/trial")
+        if (opensPremium(text) || parts[0].equals("/premium") || parts[0].equals("/trial")
                 || !premium.activeForUpdate(chat)) {
             premium.show(chat, lang, text.equals("/trial"), bankEnabled && admins.stream().anyMatch(id -> id > 0));
             return;

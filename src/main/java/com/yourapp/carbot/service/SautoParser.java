@@ -968,7 +968,8 @@ public class SautoParser implements CarSourceParser {
     private Integer extractYearSafely(String title, String description, String analysisText) {
         String safeTitle = normalizeText(title);
         String safeDescription = normalizeText(description);
-        String safeAnalysis = normalizeText(analysisText);
+        String safeAnalysis = normalizeText(analysisText)
+                .replaceAll("(?i)©\\s*\\d{4}(?:\\s*[-–—]\\s*\\d{4})?\\s*Seznam\\.cz", " ");
         String combined = normalizeText(safeTitle + " " + safeDescription + " " + safeAnalysis);
 
         List<Integer> candidates = new ArrayList<>();
@@ -1267,7 +1268,7 @@ public class SautoParser implements CarSourceParser {
                 " octavia i ", " octavia 1 ", " octavia ii ", " octavia 2 ",
                 " superb i ", " superb 1 ",
                 " felicia ", " favorit ", " forman ",
-                " xsara ", " xantia ", " saxo ", " c2 ", " c3 ",
+                " xsara ", " xantia ", " saxo ", " c2 ", " c3 i ", " c3 ii ",
                 " clio 1 ", " clio 2 ", " clio storia ",
                 " megane i ", " megane ii ",
                 " scenic 1 ", " scenic i ",
@@ -1355,7 +1356,7 @@ public class SautoParser implements CarSourceParser {
         }
 
         Matcher m3 = Pattern.compile(
-                "(?i)(vyrobeno|registrace|uvedeno do provozu|datum registrace|rok)\\s*(?:[:|\\-]\\s*)?(19\\d{2}|20\\d{2})"
+                "(?i)(vyrobeno|registrace|uvedeno do provozu|datum registrace|rok)\\s*(?:[:|\\-]\\s*){0,2}(19\\d{2}|20\\d{2})"
         ).matcher(text);
 
         if (m3.find()) {
@@ -1463,7 +1464,7 @@ public class SautoParser implements CarSourceParser {
         String normalized = normalizeText(text);
 
         Matcher labeledKmMatcher = Pattern.compile(
-                "(tachometr|najeto|najetých km|najetych km|stav tachometru)\\s*(?:[:|\\-]\\s*)?([0-9]{1,3}(?:[ \\u00A0][0-9]{3})+|[0-9]{1,7})\\s*km",
+                "(tachometr|najeto|najetých km|najetych km|stav tachometru)\\s*(?:[:|\\-]\\s*){0,2}([0-9]{1,3}(?:[ \\u00A0][0-9]{3})+|[0-9]{1,7})\\s*km",
                 Pattern.CASE_INSENSITIVE
         ).matcher(normalized);
 
@@ -1716,7 +1717,7 @@ public class SautoParser implements CarSourceParser {
             return "SEDAN";
         }
 
-        if (containsAny(titleSource, " fabia ") && titleSource.contains(" sedan ")) {
+        if (containsAny(titleSource, " fabia ") && titleSource.matches(".*\\bsedan\\b.*")) {
             return "SEDAN";
         }
 

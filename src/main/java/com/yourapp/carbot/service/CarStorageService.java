@@ -689,7 +689,7 @@ public class CarStorageService {
             return "PETROL";
         }
         if (titleLower.contains("orlando")
-                && Pattern.compile("\\b1[\\.,]8\\b", Pattern.CASE_INSENSITIVE).matcher(titleLower).find()) {
+                && Pattern.compile("\\b1[\\.,]8i?\\b", Pattern.CASE_INSENSITIVE).matcher(titleLower).find()) {
             return "PETROL";
         }
         if (titleLower.contains("defender") && containsAny(titleLower, "d250", " d 250")) {

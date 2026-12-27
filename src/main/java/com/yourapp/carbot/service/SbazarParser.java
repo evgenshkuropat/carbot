@@ -784,6 +784,7 @@ public class SbazarParser implements CarSourceParser {
     }
 
     private String resolveFuelType(String identityText, String scopedText) {
+        identityText = asciiSearchText(identityText);
         if (LexusHybridModel.bodyType(identityText) != null) return "HYBRID";
         String identityFuel = detectFuelType(identityText);
         if (!"-".equals(identityFuel)) {
@@ -929,7 +930,7 @@ public class SbazarParser implements CarSourceParser {
             return "HATCHBACK";
         }
         if ((containsAny(searchable, "astra ") && containsAny(searchable, "sports tourer", "sport tourer", "sportstourer"))
-                || (containsAny(searchable, "golf ") && containsAny(searchable, "alltrack"))) {
+                || (searchable.matches(".*\\bgolf\\b.*") && containsAny(searchable, "alltrack"))) {
             return "WAGON";
         }
         if (containsAny(searchable, "suzuki kizashi", " kizashi ")) {
@@ -1057,6 +1058,7 @@ public class SbazarParser implements CarSourceParser {
     }
 
     private String resolveCarType(String identityText, String scopedText) {
+        identityText = asciiSearchText(identityText);
         String lexusBodyType = LexusHybridModel.bodyType(identityText);
         if (lexusBodyType != null) return lexusBodyType;
         if (containsAny(identityText, "octavia") && containsAny(identityText, "scout")) {

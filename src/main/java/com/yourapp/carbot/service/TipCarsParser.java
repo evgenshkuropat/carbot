@@ -962,7 +962,7 @@ public class TipCarsParser implements CarSourceParser {
 
     private boolean isImplausibleModelYear(String title, Integer year) {
         String source = " " + normalizeText(safe(title)).toLowerCase(Locale.ROOT) + " ";
-        return year != null && year < 2019 && source.contains(" skoda scala ");
+        return year != null && year < 2019 && containsAny(source, " skoda scala ", " škoda scala ");
     }
 
     private Integer extractMileage(String text) {
@@ -1392,6 +1392,10 @@ public class TipCarsParser implements CarSourceParser {
         String normalized = " " + normalizeText(text).toLowerCase(Locale.ROOT) + " ";
         String tokens = " " + normalized.replaceAll("[^a-z0-9]+", " ").replaceAll("\\s+", " ").trim() + " ";
 
+        if (containsAny(normalized, " automatická převodovka ", " automaticka prevodovka ")) {
+            return "AUTOMATIC";
+        }
+
         if (containsAny(tokens, " man6 ", " man5 ")) {
             return "MANUAL";
         }
@@ -1478,7 +1482,7 @@ public class TipCarsParser implements CarSourceParser {
             return "SUV";
         }
 
-        if (titleSource.contains(" kia ceed ") && !titleSource.contains(" ceed sw ")) {
+        if (titleSource.contains(" suzuki splash ") || (titleSource.contains(" kia ceed ") && !titleSource.contains(" ceed sw "))) {
             return "HATCHBACK";
         }
 

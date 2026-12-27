@@ -76,8 +76,13 @@ public class FilterWorkflowService {
 
     public UserFilterEntity toggleBrand(Long chatId, String brand) {
         UserFilterEntity filter = getOrCreate(chatId);
-        filter.setBrand(toggle(filter.getBrand(), brand));
-        save(filter);
+        if (!hasText(brand) || brand.contains(",")) return filter;
+        String selected = brand.trim();
+        if (!selected.equals(filter.getBrand())) {
+            filter.setBrand(selected);
+            filter.setModelQuery(null);
+            save(filter);
+        }
         return filter;
     }
 

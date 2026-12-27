@@ -166,7 +166,7 @@ public class MessageService {
                             • увеличить максимальную цену
                             • выбрать любой регион
                             • убрать ограничение по пробегу
-                            • выбрать больше марок
+                            • выбрать другую марку
                             """),
                     Map.entry("cars.noMore", "Это все объявления на сейчас 👌"),
                     Map.entry("cars.morePrompt", "Показать ещё подходящие объявления?"),
@@ -217,7 +217,7 @@ public class MessageService {
 
                     Map.entry("brand.choose", """
                             \u0428\u0430\u0433 2/8 \u00B7 \u041C\u0430\u0440\u043A\u0430
-                            \u041C\u043E\u0436\u043D\u043E \u0432\u044B\u0431\u0440\u0430\u0442\u044C \u043D\u0435\u0441\u043A\u043E\u043B\u044C\u043A\u043E \u0432\u0430\u0440\u0438\u0430\u043D\u0442\u043E\u0432.
+                            Выберите одну марку или «Любая».
                             """),
                     Map.entry("price.choose", """
                             \u0428\u0430\u0433 3/8 \u00B7 \u0411\u044E\u0434\u0436\u0435\u0442
@@ -244,8 +244,8 @@ public class MessageService {
                             \u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043C\u0438\u043D\u0438\u043C\u0430\u043B\u044C\u043D\u044B\u0439 \u0433\u043E\u0434.
                             """),
 
-                    Map.entry("brand.chooseAtLeastOne", "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0445\u043E\u0442\u044F \u0431\u044B \u043E\u0434\u043D\u0443 \u043C\u0430\u0440\u043A\u0443 \u0438\u043B\u0438 \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u00AB\u041B\u044E\u0431\u0430\u044F\u00BB."),
-                    Map.entry("brand.selected", "\u0412\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0435 \u043C\u0430\u0440\u043A\u0438:"),
+                    Map.entry("brand.chooseAtLeastOne", "Выберите одну марку или «Любая»."),
+                    Map.entry("brand.selected", "Выбранная марка:"),
                     Map.entry("summary.settings", "Ваш фильтр:"),
                     Map.entry("summary.currentFilter", "Текущий фильтр"),
 
@@ -499,7 +499,7 @@ public class MessageService {
                             • збільшити максимальну ціну
                             • прибрати обмеження по пробігу
                             • вибрати будь-який регіон
-                            • вибрати більше марок
+                            • вибрати іншу марку
                             """),
                     Map.entry("cars.noMore", "Це всі оголошення на зараз 👌"),
                     Map.entry("cars.morePrompt", "Показати ще відповідні оголошення?"),
@@ -550,7 +550,7 @@ public class MessageService {
 
                     Map.entry("brand.choose", """
                             \u041A\u0440\u043E\u043A 2/8 \u00B7 \u041C\u0430\u0440\u043A\u0430
-                            \u041C\u043E\u0436\u043D\u0430 \u0432\u0438\u0431\u0440\u0430\u0442\u0438 \u043A\u0456\u043B\u044C\u043A\u0430 \u0432\u0430\u0440\u0456\u0430\u043D\u0442\u0456\u0432.
+                            Оберіть одну марку або «Будь-яка».
                             """),
                     Map.entry("price.choose", """
                             \u041A\u0440\u043E\u043A 3/8 \u00B7 \u0411\u044E\u0434\u0436\u0435\u0442
@@ -577,8 +577,8 @@ public class MessageService {
                             \u041E\u0431\u0435\u0440\u0456\u0442\u044C \u043C\u0456\u043D\u0456\u043C\u0430\u043B\u044C\u043D\u0438\u0439 \u0440\u0456\u043A.
                             """),
 
-                    Map.entry("brand.chooseAtLeastOne", "\u041E\u0431\u0435\u0440\u0456\u0442\u044C \u0445\u043E\u0447\u0430 \u0431 \u043E\u0434\u043D\u0443 \u043C\u0430\u0440\u043A\u0443 \u0430\u0431\u043E \u043D\u0430\u0442\u0438\u0441\u043D\u0456\u0442\u044C \u00AB\u0411\u0443\u0434\u044C-\u044F\u043A\u0430\u00BB."),
-                    Map.entry("brand.selected", "\u041E\u0431\u0440\u0430\u043D\u0456 \u043C\u0430\u0440\u043A\u0438:"),
+                    Map.entry("brand.chooseAtLeastOne", "Оберіть одну марку або «Будь-яка»."),
+                    Map.entry("brand.selected", "Обрана марка:"),
                     Map.entry("summary.settings", "Ваш фільтр:"),
                     Map.entry("summary.currentFilter", "Поточний фільтр"),
 
@@ -832,7 +832,7 @@ public class MessageService {
                             • zvýšit maximální cenu
                             • zrušit omezení nájezdu
                             • vybrat libovolný region
-                            • vybrat více značek
+                            • vybrat jinou značku
                             """),
                     Map.entry("cars.noMore", "To jsou zatím všechna auta 👌"),
                     Map.entry("cars.morePrompt", "Zobrazit další vhodné inzeráty?"),
@@ -883,7 +883,7 @@ public class MessageService {
 
                     Map.entry("brand.choose", """
                             Krok 2/8 \u00B7 Zna\u010Dka
-                            M\u016F\u017Eete vybrat v\u00EDce mo\u017Enost\u00ED.
+                            Vyberte jednu značku nebo „Libovolná“.
                             """),
                     Map.entry("price.choose", """
                             Krok 3/8 \u00B7 Rozpo\u010Det
@@ -910,8 +910,8 @@ public class MessageService {
                             Vyberte minim\u00E1ln\u00ED rok.
                             """),
 
-                    Map.entry("brand.chooseAtLeastOne", "Vyberte alespo\u0148 jednu zna\u010Dku nebo stiskn\u011Bte \u201ELibovoln\u00E1\u201C."),
-                    Map.entry("brand.selected", "Vybran\u00E9 zna\u010Dky:"),
+                    Map.entry("brand.chooseAtLeastOne", "Vyberte jednu značku nebo „Libovolná“."),
+                    Map.entry("brand.selected", "Vybraná značka:"),
                     Map.entry("summary.settings", "Váš filtr:"),
                     Map.entry("summary.currentFilter", "Aktuální filtr"),
 
@@ -1165,7 +1165,7 @@ public class MessageService {
                             • increasing max price
                             • removing mileage limit
                             • choosing any region
-                            • selecting more brands
+                            • selecting a different brand
                             """),
                     Map.entry("cars.noMore", "That's all listings for now 👌"),
                     Map.entry("cars.morePrompt", "Show more matching listings?"),
@@ -1216,7 +1216,7 @@ public class MessageService {
 
                     Map.entry("brand.choose", """
                             Step 2/8 \u00B7 Brand
-                            You can choose multiple options.
+                            Choose one brand or “Any”.
                             """),
                     Map.entry("price.choose", """
                             Step 3/8 \u00B7 Budget
@@ -1243,8 +1243,8 @@ public class MessageService {
                             Choose the minimum year.
                             """),
 
-                    Map.entry("brand.chooseAtLeastOne", "Choose at least one brand or press \u201CAny\u201D."),
-                    Map.entry("brand.selected", "Selected brands:"),
+                    Map.entry("brand.chooseAtLeastOne", "Choose one brand or “Any”."),
+                    Map.entry("brand.selected", "Selected brand:"),
                     Map.entry("summary.settings", "Your filter:"),
                     Map.entry("summary.currentFilter", "Current filter"),
 

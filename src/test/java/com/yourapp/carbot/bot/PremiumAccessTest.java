@@ -15,6 +15,21 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PremiumAccessTest {
     @Test
+    void mainMenuHasOnePremiumButtonAndNoSeparateSelection() {
+        var factory = new CarBotKeyboardFactory(new com.yourapp.carbot.i18n.MessageService(), "", "", "", "");
+        for (String lang : java.util.List.of("ru", "uk", "cs", "en")) {
+            var menu = (org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardMarkup)
+                    factory.mainMenuKeyboard(lang);
+            var labels = menu.getKeyboard().stream().flatMap(java.util.Collection::stream)
+                    .map(button -> button.getText()).toList();
+            assertEquals(1, java.util.Collections.frequency(labels, "Premium"));
+            assertFalse(labels.contains(CarSelection.menu(lang)));
+            assertFalse(labels.contains(PremiumAccess.MENU));
+        }
+        assertTrue(CarSelection.handles("Premium"));
+    }
+
+    @Test
     void trialAndRenewalSurviveSubscriptionChanges() {
         var ds = new DriverManagerDataSource("jdbc:h2:mem:premium;MODE=PostgreSQL;DB_CLOSE_DELAY=-1");
         var db = new JdbcTemplate(ds);
@@ -27,9 +42,13 @@ class PremiumAccessTest {
         new ResourceDatabasePopulator(new ClassPathResource("db/migration/V4__favorite_price_tracking.sql")).execute(ds);
         var telegram = new TelegramDeliveryService(null, null) {
             String last;
+            boolean hasSelection;
             @Override
             public boolean sendText(Long chat, String text, ReplyKeyboard keyboard) {
                 last = text;
+                hasSelection = keyboard instanceof org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup inline
+                        && inline.getKeyboard().stream().flatMap(java.util.Collection::stream)
+                        .anyMatch(button -> "premium:pick".equals(button.getCallbackData()));
                 return true;
             }
         };
@@ -38,9 +57,14 @@ class PremiumAccessTest {
         var staff = Set.of(99L);
         assertTrue(premium.activeForUpdate(1));
         bot.handle(2, PremiumAccess.MENU, "ru", staff);
+        assertFalse(telegram.hasSelection);
         assertFalse(premium.activeForUpdate(2));
         bot.handle(2, "/trial", "ru", staff);
         assertTrue(telegram.last.contains("Пробный доступ"));
+        bot.handle(2, "Premium", "ru", staff);
+        assertTrue(telegram.hasSelection);
+        bot.handle(2, "💎 Подбор авто", "ru", staff);
+        assertTrue(telegram.hasSelection);
         String sql = "select premium_until from premium_access where chat_id=2";
         var end = db.queryForObject(sql, OffsetDateTime.class);
         assertTrue(end.isAfter(OffsetDateTime.now().plusDays(6)));
