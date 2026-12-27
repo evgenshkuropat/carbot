@@ -84,13 +84,13 @@ public class BankPayments {
     static Copy copy(String lang) {
         return switch (lang) {
             case "ru" -> new Copy("Переведите 99 Kč. Укажите номер в поле VS или комментарии к переводу. После оплаты нажмите «Я оплатил».",
-                    "Я оплатил", "На проверке. Не платите повторно.", "Оплата подтверждена. Premium +30 дней.", "Перевод не подтверждён. /paysupport");
+                    "Я оплатил", "На проверке. Не платите повторно.", "Оплата подтверждена. Premium +30 дней.", "Перевод не подтверждён.");
             case "uk" -> new Copy("Перекажіть 99 Kč. Вкажіть номер у полі VS або в коментарі до переказу. Після оплати натисніть «Я оплатив».",
-                    "Я оплатив", "На перевірці. Не платіть повторно.", "Оплату підтверджено. Premium +30 днів.", "Переказ не підтверджено. /paysupport");
+                    "Я оплатив", "На перевірці. Не платіть повторно.", "Оплату підтверджено. Premium +30 днів.", "Переказ не підтверджено.");
             case "cs" -> new Copy("Pošlete 99 Kč. Číslo uveďte jako variabilní symbol nebo do poznámky. Po platbě stiskněte Zaplaceno.",
-                    "Zaplaceno", "Čeká na ověření. Neplaťte znovu.", "Platba potvrzena. Premium +30 dní.", "Platba nepotvrzena. /paysupport");
+                    "Zaplaceno", "Čeká na ověření. Neplaťte znovu.", "Platba potvrzena. Premium +30 dní.", "Platba nepotvrzena.");
             default -> new Copy("Send 99 Kč. Enter the reference in the VS field or transfer note. After payment, tap I paid.",
-                    "I paid", "Under review. Do not pay again.", "Payment confirmed. Premium +30 days.", "Transfer not confirmed. /paysupport");
+                    "I paid", "Under review. Do not pay again.", "Payment confirmed. Premium +30 days.", "Transfer not confirmed.");
         };
     }
 }

@@ -8,7 +8,7 @@ import java.util.Map;
 public class MessageService {
 
     private final Map<String, Map<String, String>> messages = Map.of(
-            "ru", Map.ofEntries(
+            "ru", Map.<String, String>ofEntries(
                     Map.entry("start.welcome", """
                             \uD83D\uDE97 \u041F\u043E\u0438\u0441\u043A \u0430\u0432\u0442\u043E \u043F\u043E \u0432\u0441\u0435\u0439 \u0427\u0435\u0445\u0438\u0438
                             
@@ -49,35 +49,9 @@ public class MessageService {
                             \u0427\u0442\u043E \u0445\u043E\u0442\u0438\u0442\u0435 \u0441\u0434\u0435\u043B\u0430\u0442\u044C \u0434\u0430\u043B\u044C\u0448\u0435?
                             """),
 
-                    Map.entry("help.text", """
-                            \u2139\uFE0F \u0427\u0442\u043E \u0443\u043C\u0435\u0435\u0442 \u0431\u043E\u0442:
-                            
-                            /filter \u2014 \u043D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u044C \u0444\u0438\u043B\u044C\u0442\u0440 \u043F\u043E\u0438\u0441\u043A\u0430
-                            /myfilter \u2014 \u043F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u0444\u0438\u043B\u044C\u0442\u0440
-                            /find \u2014 \u043D\u0430\u0439\u0442\u0438 \u043F\u043E\u0434\u0445\u043E\u0434\u044F\u0449\u0438\u0435 \u0430\u0432\u0442\u043E
-                            /services \u2014 \u043E\u0442\u043A\u0440\u044B\u0442\u044C \u0441\u0435\u0440\u0432\u0438\u0441\u044B \u0438 \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u043A\u0443
-                            /favorites \u2014 \u043E\u0442\u043A\u0440\u044B\u0442\u044C \u0438\u0437\u0431\u0440\u0430\u043D\u043D\u043E\u0435
-                            /language \u2014 \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u044F\u0437\u044B\u043A
-                            /resetfilter \u2014 \u0441\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u0444\u0438\u043B\u044C\u0442\u0440
-                            /start \u2014 \u043D\u0430\u0447\u0430\u0442\u044C \u0437\u0430\u043D\u043E\u0432\u043E
-                            
-                            \u041D\u043E\u0432\u044B\u0435 \u043F\u043E\u0434\u0445\u043E\u0434\u044F\u0449\u0438\u0435 \u043E\u0431\u044A\u044F\u0432\u043B\u0435\u043D\u0438\u044F \u0431\u0443\u0434\u0443\u0442 \u043F\u0440\u0438\u0445\u043E\u0434\u0438\u0442\u044C \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438.
-                            """),
+                    Map.entry("help.text", "Выберите действие. Новые объявления по вашему фильтру будут приходить автоматически."),
 
-                    Map.entry("command.unknown", """
-                            \u042F \u043D\u0435 \u043F\u043E\u043D\u044F\u043B \u044D\u0442\u0443 \u043A\u043E\u043C\u0430\u043D\u0434\u0443.
-                            
-                            \u0414\u043E\u0441\u0442\u0443\u043F\u043D\u044B\u0435 \u043A\u043E\u043C\u0430\u043D\u0434\u044B:
-                            /start
-                            /filter
-                            /myfilter
-                            /resetfilter
-                            /services
-                            /find
-                            /favorites
-                            /language
-                            /help
-                            """),
+                    Map.entry("command.unknown", "Не понял сообщение. Выберите действие в меню."),
 
                     Map.entry("menu.ready", """
                             \uD83D\uDE97 \u0411\u043E\u0442 \u0433\u043E\u0442\u043E\u0432 \u043A \u0440\u0430\u0431\u043E\u0442\u0435.
@@ -136,11 +110,7 @@ public class MessageService {
                     Map.entry("button.backToMenu", "\u0412 \u043C\u0435\u043D\u044E"),
                     Map.entry("button.newSearch", "\u041D\u043E\u0432\u044B\u0439 \u043F\u043E\u0438\u0441\u043A"),
 
-                    Map.entry("filter.notConfigured", """
-                            \u0424\u0438\u043B\u044C\u0442\u0440 \u043F\u043E\u043A\u0430 \u043D\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043D.
-                            
-                            \u041D\u0430\u0436\u043C\u0438\u0442\u0435 /filter, \u0438 \u044F \u043F\u043E\u043C\u043E\u0433\u0443 \u043D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u044C \u043F\u043E\u0438\u0441\u043A \u0448\u0430\u0433 \u0437\u0430 \u0448\u0430\u0433\u043E\u043C.
-                            """),
+                    Map.entry("filter.notConfigured", "Настройте фильтр с помощью кнопки «Новый поиск»."),
                     Map.entry("filter.reset", """
                             \u267B\uFE0F \u0424\u0438\u043B\u044C\u0442\u0440 \u0441\u0431\u0440\u043E\u0448\u0435\u043D.
                             
@@ -179,7 +149,7 @@ public class MessageService {
                     Map.entry("favorites.added", """
                             ⭐ Объявление добавлено в избранное.
 
-                            Откройте /favorites, чтобы посмотреть сохранённые объявления.
+                            Сохранённые объявления можно посмотреть в разделе «Избранное».
                             """),
                     Map.entry("favorites.alreadyExists", """
                             ⭐ Это объявление уже есть в избранном.
@@ -341,7 +311,7 @@ public class MessageService {
                     Map.entry("location.KARLOVARSKY", "Karlovarský")
             ),
 
-            "uk", Map.ofEntries(
+            "uk", Map.<String, String>ofEntries(
                     Map.entry("start.welcome", """
                             \uD83D\uDE97 \u041F\u043E\u0448\u0443\u043A \u0430\u0432\u0442\u043E \u043F\u043E \u0432\u0441\u0456\u0439 \u0427\u0435\u0445\u0456\u0457
                             
@@ -382,35 +352,9 @@ public class MessageService {
                             \u0429\u043E \u0445\u043E\u0447\u0435\u0442\u0435 \u0437\u0440\u043E\u0431\u0438\u0442\u0438 \u0434\u0430\u043B\u0456?
                             """),
 
-                    Map.entry("help.text", """
-                            \u2139\uFE0F \u0429\u043E \u0432\u043C\u0456\u0454 \u0431\u043E\u0442:
-                            
-                            /filter \u2014 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u0442\u0438 \u0444\u0456\u043B\u044C\u0442\u0440 \u043F\u043E\u0448\u0443\u043A\u0443
-                            /myfilter \u2014 \u043F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u043F\u043E\u0442\u043E\u0447\u043D\u0438\u0439 \u0444\u0456\u043B\u044C\u0442\u0440
-                            /find \u2014 \u0437\u043D\u0430\u0439\u0442\u0438 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u043D\u0456 \u0430\u0432\u0442\u043E
-                            /services \u2014 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u0441\u0435\u0440\u0432\u0456\u0441\u0438 \u0442\u0430 \u043F\u0456\u0434\u0442\u0440\u0438\u043C\u043A\u0443
-                            /favorites \u2014 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u043E\u0431\u0440\u0430\u043D\u0435
-                            /language \u2014 \u0437\u043C\u0456\u043D\u0438\u0442\u0438 \u043C\u043E\u0432\u0443
-                            /resetfilter \u2014 \u0441\u043A\u0438\u043D\u0443\u0442\u0438 \u0444\u0456\u043B\u044C\u0442\u0440
-                            /start \u2014 \u043F\u043E\u0447\u0430\u0442\u0438 \u0437\u0430\u043D\u043E\u0432\u043E
-                            
-                            \u041D\u043E\u0432\u0456 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u043D\u0456 \u043E\u0433\u043E\u043B\u043E\u0448\u0435\u043D\u043D\u044F \u043D\u0430\u0434\u0445\u043E\u0434\u0438\u0442\u0438\u043C\u0443\u0442\u044C \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u043D\u043E.
-                            """),
+                    Map.entry("help.text", "Оберіть дію. Нові оголошення за вашим фільтром надходитимуть автоматично."),
 
-                    Map.entry("command.unknown", """
-                            \u042F \u043D\u0435 \u0437\u0440\u043E\u0437\u0443\u043C\u0456\u0432 \u0446\u044E \u043A\u043E\u043C\u0430\u043D\u0434\u0443.
-                            
-                            \u0414\u043E\u0441\u0442\u0443\u043F\u043D\u0456 \u043A\u043E\u043C\u0430\u043D\u0434\u0438:
-                            /start
-                            /filter
-                            /myfilter
-                            /resetfilter
-                            /services
-                            /find
-                            /favorites
-                            /language
-                            /help
-                            """),
+                    Map.entry("command.unknown", "Не вдалося розпізнати повідомлення. Оберіть дію в меню."),
 
                     Map.entry("menu.ready", """
                             \uD83D\uDE97 \u0411\u043E\u0442 \u0433\u043E\u0442\u043E\u0432\u0438\u0439 \u0434\u043E \u0440\u043E\u0431\u043E\u0442\u0438.
@@ -469,11 +413,7 @@ public class MessageService {
                     Map.entry("button.backToMenu", "\u0423 \u043C\u0435\u043D\u044E"),
                     Map.entry("button.newSearch", "\u041D\u043E\u0432\u0438\u0439 \u043F\u043E\u0448\u0443\u043A"),
 
-                    Map.entry("filter.notConfigured", """
-                            \u0424\u0456\u043B\u044C\u0442\u0440 \u0449\u0435 \u043D\u0435 \u043D\u0430\u043B\u0430\u0448\u0442\u043E\u0432\u0430\u043D\u0438\u0439.
-                            
-                            \u041D\u0430\u0442\u0438\u0441\u043D\u0456\u0442\u044C /filter, \u0456 \u044F \u0434\u043E\u043F\u043E\u043C\u043E\u0436\u0443 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u0442\u0438 \u043F\u043E\u0448\u0443\u043A \u043A\u0440\u043E\u043A \u0437\u0430 \u043A\u0440\u043E\u043A\u043E\u043C.
-                            """),
+                    Map.entry("filter.notConfigured", "Налаштуйте фільтр за допомогою кнопки «Новий пошук»."),
                     Map.entry("filter.reset", """
                             \u267B\uFE0F \u0424\u0456\u043B\u044C\u0442\u0440 \u0441\u043A\u0438\u043D\u0443\u0442\u043E.
                             
@@ -512,7 +452,7 @@ public class MessageService {
                     Map.entry("favorites.added", """
                             ⭐ Оголошення додано в обране.
 
-                            Відкрийте /favorites, щоб переглянути збережені оголошення.
+                            Збережені оголошення можна переглянути в розділі «Обране».
                             """),
                     Map.entry("favorites.alreadyExists", """
                             ⭐ Це оголошення вже є в обраному.
@@ -674,7 +614,7 @@ public class MessageService {
                     Map.entry("location.KARLOVARSKY", "Karlovarský")
             ),
 
-            "cs", Map.ofEntries(
+            "cs", Map.<String, String>ofEntries(
                     Map.entry("start.welcome", """
                             \uD83D\uDE97 Vyhled\u00E1v\u00E1n\u00ED aut po cel\u00E9 \u010CR
                             
@@ -715,35 +655,9 @@ public class MessageService {
                             Co chcete ud\u011Blat d\u00E1l?
                             """),
 
-                    Map.entry("help.text", """
-                            \u2139\uFE0F Co bot um\u00ED:
-                            
-                            /filter \u2014 nastavit filtr hled\u00E1n\u00ED
-                            /myfilter \u2014 zobrazit aktu\u00E1ln\u00ED filtr
-                            /find \u2014 naj\u00EDt vhodn\u00E1 auta z datab\u00E1ze
-                            /services \u2014 otev\u0159\u00EDt slu\u017Eby a podporu
-                            /favorites \u2014 otev\u0159\u00EDt obl\u00EDben\u00E9
-                            /language \u2014 zm\u011Bnit jazyk
-                            /resetfilter \u2014 resetovat filtr
-                            /start \u2014 za\u010D\u00EDt znovu
-                            
-                            Nov\u00E9 vhodn\u00E9 inzer\u00E1ty budete dost\u00E1vat automaticky.
-                            """),
+                    Map.entry("help.text", "Vyberte akci. Nové inzeráty podle vašeho filtru vám budu posílat automaticky."),
 
-                    Map.entry("command.unknown", """
-                            Tomuto p\u0159\u00EDkazu nerozum\u00EDm.
-                            
-                            Dostupn\u00E9 p\u0159\u00EDkazy:
-                            /start
-                            /filter
-                            /myfilter
-                            /resetfilter
-                            /services
-                            /find
-                            /favorites
-                            /language
-                            /help
-                            """),
+                    Map.entry("command.unknown", "Zprávě nerozumím. Vyberte akci v nabídce."),
 
                     Map.entry("menu.ready", """
                             \uD83D\uDE97 Bot je p\u0159ipraven.
@@ -802,11 +716,7 @@ public class MessageService {
                     Map.entry("button.backToMenu", "Do menu"),
                     Map.entry("button.newSearch", "Nov\u00E9 hled\u00E1n\u00ED"),
 
-                    Map.entry("filter.notConfigured", """
-                            Filtr je\u0161t\u011B nen\u00ED nastaven.
-                            
-                            Stiskn\u011Bte /filter a nastav\u00EDme hled\u00E1n\u00ED krok za krokem.
-                            """),
+                    Map.entry("filter.notConfigured", "Filtr nastavíte tlačítkem „Nové hledání“."),
                     Map.entry("filter.reset", """
                             \u267B\uFE0F Filtr byl resetov\u00E1n.
                             
@@ -845,7 +755,7 @@ public class MessageService {
                     Map.entry("favorites.added", """
                             ⭐ Inzerát byl přidán do oblíbených.
 
-                            Otevřete /favorites pro zobrazení uložených inzerátů.
+                            Uložené inzeráty najdete v oblíbených.
                             """),
                     Map.entry("favorites.alreadyExists", """
                             ⭐ Tento inzerát už je v oblíbených.
@@ -1007,7 +917,7 @@ public class MessageService {
                     Map.entry("location.KARLOVARSKY", "Karlovarský")
             ),
 
-            "en", Map.ofEntries(
+            "en", Map.<String, String>ofEntries(
                     Map.entry("start.welcome", """
                             \uD83D\uDE97 Car search across the Czech Republic
                             
@@ -1048,35 +958,9 @@ public class MessageService {
                             What would you like to do next?
                             """),
 
-                    Map.entry("help.text", """
-                            \u2139\uFE0F What this bot can do:
-                            
-                            /filter \u2014 set up a search filter
-                            /myfilter \u2014 show your current filter
-                            /find \u2014 find matching cars
-                            /services \u2014 open services and support
-                            /favorites \u2014 open favorites
-                            /language \u2014 change language
-                            /resetfilter \u2014 reset filter
-                            /start \u2014 start over
-                            
-                            New matching listings will arrive automatically.
-                            """),
+                    Map.entry("help.text", "Choose an action. You’ll receive new matching listings automatically."),
 
-                    Map.entry("command.unknown", """
-                            I did not understand that command.
-                            
-                            Available commands:
-                            /start
-                            /filter
-                            /myfilter
-                            /resetfilter
-                            /services
-                            /find
-                            /favorites
-                            /language
-                            /help
-                            """),
+                    Map.entry("command.unknown", "I didn’t understand that message. Choose an option from the menu."),
 
                     Map.entry("menu.ready", """
                             \uD83D\uDE97 Bot is ready.
@@ -1135,11 +1019,7 @@ public class MessageService {
                     Map.entry("button.backToMenu", "Back to menu"),
                     Map.entry("button.newSearch", "New search"),
 
-                    Map.entry("filter.notConfigured", """
-                            Filter is not configured yet.
-                            
-                            Press /filter and I will help you set it up step by step.
-                            """),
+                    Map.entry("filter.notConfigured", "Select “New search” to set up a filter."),
                     Map.entry("filter.reset", """
                             \u267B\uFE0F Filter has been reset.
                             
@@ -1178,7 +1058,7 @@ public class MessageService {
                     Map.entry("favorites.added", """
                             ⭐ Listing added to favorites.
 
-                            Open /favorites to see your saved listings.
+                            You can view saved listings in Favorites.
                             """),
                     Map.entry("favorites.alreadyExists", """
                             ⭐ This listing is already in favorites.

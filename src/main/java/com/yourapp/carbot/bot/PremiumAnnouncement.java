@@ -67,7 +67,7 @@ public class PremiumAnnouncement {
         telegram.sendText(admin, "Предпросмотр · получателей сейчас: " + count
                 + "\nЯзык сообщения зависит от настроек. Предложение 7 дней увидят только те, кому доступна проба."
                 + "\n\n" + message(lang, true) + "\n\nКнопка для получателя: Premium",
-                count == 0 ? null : PremiumAccess.button("Отправить подписчикам", "premium_launch:send"));
+                count == 0 ? null : PremiumAccess.button(BotActions.label(lang, "Отправить подписчикам", "Надіслати підписникам", "Odeslat odběratelům", "Send to subscribers"), "premium_launch:send"));
     }
 
     @Transactional

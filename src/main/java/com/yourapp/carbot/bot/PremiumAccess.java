@@ -93,7 +93,7 @@ public class PremiumAccess {
 
     void show(long chat, String lang, boolean activate, boolean bankEnabled, boolean fromAnnouncement) {
         if (!subscriber(chat)) {
-            telegram.sendText(chat, MENU + "\n/start", null);
+            telegram.sendText(chat, MENU, InlineKeyboardMarkup.builder().keyboard(List.of(BotActions.home(lang))).build());
             return;
         }
         Copy c = copy(lang);
@@ -112,18 +112,17 @@ public class PremiumAccess {
             }
         }
         String status;
-        InlineKeyboardMarkup keyboard = null;
+        var rows = new java.util.ArrayList<InlineKeyboardRow>();
         if (access == null) {
             status = "";
-            keyboard = button(c.start(), fromAnnouncement ? "premium_launch:trial" : "premium:trial");
+            rows.addAll(button(c.start(), fromAnnouncement ? "premium_launch:trial" : "premium:trial").getKeyboard());
         } else if (access.until() != null && access.until().isAfter(now)) {
-            status = (access.trial() ? c.trial() : "Premium") + " · " + c.until() + DATE.format(access.until()) + " · /filters";
-            keyboard = button(CarSelection.menu(lang), "premium:pick");
+            status = (access.trial() ? c.trial() : "Premium") + " · " + c.until() + DATE.format(access.until());
+            rows.addAll(button(CarSelection.menu(lang), "premium:pick").getKeyboard());
+            rows.addAll(button(CarBotKeyboardFactory.filterMenuLabel(lang), "filter_slots").getKeyboard());
         } else {
             status = c.expired();
         }
-        var rows = new java.util.ArrayList<InlineKeyboardRow>();
-        if (keyboard != null) rows.addAll(keyboard.getKeyboard());
         String pay = switch (lang) {
             case "uk" -> "Оплатити одразу весь період";
             case "ru" -> "Оплатить сразу весь период";
@@ -131,12 +130,13 @@ public class PremiumAccess {
             default -> "Pay for the full period now";
         };
         rows.addAll(button(pay, "premium:pay").getKeyboard());
-        keyboard = InlineKeyboardMarkup.builder().keyboard(rows).build();
+        rows.add(BotActions.support(lang));
+        var keyboard = InlineKeyboardMarkup.builder().keyboard(rows).build();
         String price = (bankEnabled ? "99 Kč / " : "") + StarPayments.PRICE + " ⭐";
         String heading = "⭐ PREMIUM — " + price + " · " + c.period();
         telegram.sendText(chat, heading + "\n\n" + c.benefits()
                 + (status.isEmpty() ? "" : "\n\n" + status)
-                + "\n\n" + c.payment() + "\n/paysupport", keyboard);
+                + "\n\n" + c.payment(), keyboard);
     }
 
     private void startTracking(long chat) {

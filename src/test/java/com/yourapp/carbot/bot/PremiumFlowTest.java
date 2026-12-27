@@ -4,6 +4,8 @@ import com.yourapp.carbot.entity.UserFilterEntity;
 import com.yourapp.carbot.i18n.MessageService;
 import com.yourapp.carbot.service.TelegramDeliveryService;
 import com.yourapp.carbot.service.UserFilterService;
+import com.yourapp.carbot.service.UserStateService;
+import com.yourapp.carbot.service.UserListingService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
@@ -24,6 +26,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class PremiumFlowTest {
+    private final UserStateService states = mock(UserStateService.class);
+    private final UserListingService listings = new UserListingService(null);
     private final Map<Long, List<String>> buttons = new HashMap<>();
     private final Map<Long, String> messages = new HashMap<>();
     private final Map<Long, InlineKeyboardMarkup> keyboards = new HashMap<>();
@@ -66,11 +70,11 @@ class PremiumFlowTest {
         ukrainian.setLanguageCode("uk");
         when(filters.primary(anyLong())).thenAnswer(call -> Long.valueOf(43).equals(call.getArgument(0)) ? ukrainian : profile);
         var premium = new PremiumAccess(db, delivery);
-        var selection = new CarSelection(db, delivery, premium);
+        var selection = new CarSelection(db, delivery, premium, filters);
         ReflectionTestUtils.setField(selection, "bankEnabled", true);
         bot = new CarTelegramBot("test", mock(TelegramClient.class), new BotInputParser(), null, null,
-                delivery, null, filters, null, null, null, null, null, null, null, null, null, null,
-                null, selection, new StarPayments(db, premium), new BankPayments(db, premium, "test/0800", "test/5500",
+                delivery, states, filters, null, null, null, null, null, null, null, null, null, listings,
+                new CarBotKeyboardFactory(new MessageService(), "", "", "", ""), selection, new StarPayments(db, premium), new BankPayments(db, premium, "test/0800", "test/5500",
                         "https://example.org/privat", "https://example.org/paypal", "https://example.org/revolut"),
                 new PremiumAnalytics(db), survey, new PremiumAnnouncement(db, delivery, Runnable::run),
                 new MessageService(), "", "99");
@@ -257,7 +261,7 @@ class PremiumFlowTest {
 
     @Test void ukrainianMenuAndExternalPaymentLinks() {
         click(43, "filter_premium");
-        assertEquals(List.of("Спробувати 7 днів безкоштовно", "Оплатити одразу весь період"),
+        assertEquals(List.of("Спробувати 7 днів безкоштовно", "Оплатити одразу весь період", "💬 Допомога з оплатою"),
                 keyboards.get(43L).getKeyboard().stream().map(row -> row.get(0).getText()).toList());
         for (String code : List.of("privat", "paypal", "revolut")) {
             click(43, "premium:pay");
@@ -280,6 +284,109 @@ class PremiumFlowTest {
         assertEquals(wishes, db.queryForObject("SELECT wishes FROM car_selection_requests WHERE chat_id=42", String.class));
         assertTrue(messages.get(99L).contains(wishes));
         assertTrue(messages.get(42L).contains("№"));
+    }
+
+    @Test void paymentSupportByButtonRequiresAdminAndConfirmation() {
+        click(43, "nav:paysupport");
+        assertEquals(List.of("nav:close"), buttons.get(43L));
+        sendMessage(43, "Платіж за 1 січня");
+        assertTrue(messages.get(99L).contains("Платіж"));
+        String reply = buttons.get(99L).get(0);
+        click(42, reply);
+        assertFalse(buttons.containsKey(42L));
+        click(99, reply);
+        sendMessage(99, "Перевірено");
+        assertFalse(messages.get(43L).contains("Перевірено"));
+        click(99, buttons.get(99L).get(0));
+        assertTrue(messages.get(43L).contains("Перевірено"));
+    }
+
+    @Test void grantFromButtonsIsConfirmedOnceAndCanBeCancelled() {
+        click(99, "nav:grant");
+        sendMessage(99, "42 30");
+        String old = buttons.get(99L).get(0);
+        click(99, "nav:close");
+        click(99, old);
+        assertNull(until());
+        click(99, "nav:grant");
+        sendMessage(99, "42 30");
+        String confirm = buttons.get(99L).get(0);
+        click(42, confirm);
+        assertNull(until());
+        click(99, confirm);
+        var end = until();
+        assertNotNull(end);
+        click(99, confirm);
+        assertEquals(end, until());
+    }
+
+    @Test void pickQueueAndReplyAreAccessibleByButton() {
+        click(42, "premium:trial");
+        click(42, "premium:pick");
+        sendMessage(42, "Kombi");
+        click(99, "nav:admin_picks");
+        click(99, buttons.get(99L).get(0));
+        assertTrue(messages.get(99L).contains("Kombi"));
+        click(99, buttons.get(99L).get(0));
+        sendMessage(99, "Test reply");
+        click(99, buttons.get(99L).get(0));
+        assertTrue(messages.get(42L).contains("Test reply"));
+    }
+
+    @Test void skipDescriptionCannotAlsoSkipPhotoAndCancelClearsDraft() {
+        when(states.getStep(42L)).thenReturn(BotStep.SELL_CONTACT);
+        sendMessage(42, "Contact");
+        verify(states).setStep(42L, BotStep.SELL_DESCRIPTION);
+        when(states.getStep(42L)).thenReturn(BotStep.SELL_DESCRIPTION);
+        String skip = BotActions.listing("ru", "description", BotStep.SELL_DESCRIPTION).getKeyboard().get(0).get(0).getCallbackData();
+        click(42, skip);
+        verify(states).setStep(42L, BotStep.SELL_PHOTO);
+        when(states.getStep(42L)).thenReturn(BotStep.SELL_PHOTO);
+        click(42, skip);
+        verify(states, never()).setStep(42L, BotStep.SELL_CONFIRM);
+        click(42, "listing:cancel:SELL_PHOTO:photo");
+        assertTrue(listings.findDraft(42L).isEmpty());
+    }
+
+    @Test void helpNavigationAndPrivateAdminMenu() {
+        click(42, "nav:help");
+        assertTrue(buttons.get(42L).containsAll(List.of("nav:filter", "nav:start", "nav:resetfilter")));
+        click(42, "nav:admin_picks");
+        assertFalse(buttons.get(42L).contains("nav:admin"));
+        click(99, "nav:admin_picks");
+        assertTrue(buttons.get(99L).contains("nav:admin"));
+    }
+
+    @Test void allLanguagesHaveHelpAndAdminActions() {
+        var messages = new MessageService();
+        var factory = new CarBotKeyboardFactory(messages, "", "", "", "");
+        for (String lang : List.of("ru", "uk", "cs", "en")) {
+            for (String key : List.of("help.text", "command.unknown", "filter.notConfigured", "favorites.added"))
+                assertFalse(messages.get(lang, key).contains("/"));
+            String approve = switch (lang) {
+                case "ru" -> "Одобрить";
+                case "uk" -> "Схвалити";
+                case "cs" -> "Schválit";
+                default -> "Approve";
+            };
+            assertEquals("✅ " + approve, factory.sellAdminReviewKeyboard(lang, 1L).getKeyboard().get(0).get(0).getText());
+            assertEquals(10, BotActions.dashboard(lang).getKeyboard().size());
+            assertEquals(8, factory.helpKeyboard(lang).getKeyboard().size());
+            assertTrue(factory.servicesKeyboard(lang).getKeyboard().stream().anyMatch(row -> "nav:help".equals(row.get(0).getCallbackData())));
+        }
+    }
+
+    @Test void ukrainianPickCancelReturnsToPremiumWithoutCreatingRequest() {
+        click(43, "premium:trial");
+        assertTrue(buttons.get(43L).contains("filter_slots"));
+        assertFalse(messages.get(43L).contains("/filters"));
+        click(43, "premium:pick");
+        assertFalse(messages.get(43L).contains("/cancel"));
+        var cancel = keyboards.get(43L).getKeyboard().get(0).get(0);
+        assertEquals("❌ Скасувати", cancel.getText());
+        click(43, cancel.getCallbackData());
+        assertTrue(buttons.get(43L).contains("premium:pick"));
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM car_selection_requests", Integer.class));
     }
 
     @Test void trialSelectionAcceptsPlainBudgetAfterClick() {
@@ -310,7 +417,7 @@ class PremiumFlowTest {
 
     @Test void bankRequiresOwnerSubmissionAndAdminApproval() {
         click(42, "filter_premium");
-        assertEquals(List.of("premium:trial", "premium:pay"), buttons.get(42L));
+        assertEquals(List.of("premium:trial", "premium:pay", "nav:paysupport"), buttons.get(42L));
         assertFalse(buttons.get(42L).contains("premium:pick"));
         click(42, "premium:pay");
         assertEquals(List.of("bank:method:rb", "bank:method:cs", "bank:method:privat", "bank:method:paypal",
@@ -328,7 +435,7 @@ class PremiumFlowTest {
         click(42, paid);
         String approve = buttons.get(99L).get(0);
         click(42, "premium:pay");
-        assertTrue(buttons.get(42L).isEmpty());
+        assertEquals(List.of("nav:paysupport", "filter_premium"), buttons.get(42L));
         click(42, approve);
         assertNull(until());
         click(99, approve);

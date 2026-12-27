@@ -166,7 +166,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 }
                 var answer = org.telegram.telegrambots.meta.api.methods.AnswerPreCheckoutQuery.builder()
                         .preCheckoutQueryId(q.getId()).ok(ok);
-                if (!ok) answer.errorMessage("AutoCZ Premium: /start → /premium");
+                if (!ok) answer.errorMessage("⚠️ AutoCZ Premium");
                 telegramClient.execute(answer.build());
                 return;
             }
@@ -181,19 +181,19 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                     changed = paid ? stars.paid(chat, msg.getSuccessfulPayment()) : stars.refunded(chat, msg.getRefundedPayment());
                 } catch (RuntimeException ex) {
                     notifyPaymentAdmins("⚠️ Проверьте транзакцию Stars · ID " + chat + " · update " + update.getUpdateId());
-                    sendMessage(chat, "⚠️ AutoCZ Premium · /paysupport");
+                    paymentMessage(chat, "⚠️ AutoCZ Premium");
                     throw ex;
                 }
                 if (changed) {
                     if (paid) {
                         stars.pending(chat).forEach(request -> adminChatIds.stream().filter(id -> id > 0)
                                 .forEach(id -> sendStarReview(id, request)));
-                        sendMessage(chat, "350 ⭐ · " + BankPayments.copy(lang(chat)).pending() + "\n/paysupport");
+                        paymentMessage(chat, "350 ⭐ · " + BankPayments.copy(lang(chat)).pending());
                         return;
                     }
                     String event = (paid ? "✅" : "↩️") + " AutoCZ Premium · " + StarPayments.PRICE + " ⭐";
                     notifyPaymentAdmins(event + " · ID " + chat);
-                    sendMessage(chat, event + "\n/paysupport");
+                    paymentMessage(chat, event);
                     selection.handle(chat, "/premium", lang(chat), adminChatIds);
                 }
                 return;
@@ -226,6 +226,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
 
             String text = update.getMessage().getText().trim();
             Long chatId = update.getMessage().getChatId();
+            if (text.startsWith("/") || CarSelection.opensPremium(text)) prompts.remove(chatId);
             if (chatId > 0) analytics.record(chatId, PremiumAnalytics.Event.ACTIVE);
             if (userFilterService.restorePrimaryIfExpired(chatId)) {
                 searchWorkflowService.stop(chatId);
@@ -264,9 +265,11 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             }
 
             if (handleMenuButton(chatId, text)) {
+                prompts.remove(chatId);
                 selection.cancelInput(chatId);
                 return;
             }
+            if (chatId > 0 && acceptPrompt(chatId, text)) return;
             if (chatId > 0 && selection.acceptInput(chatId, text, lang(chatId), adminChatIds)) return;
 
             if (userStateService.getStep(chatId) == BotStep.EDITING_MODEL_QUERY
@@ -382,6 +385,134 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         userStateService.reset(chatId);
     }
 
+    private record PendingText(String command, java.time.Instant until, String token) {}
+    private final Map<Long, PendingText> prompts = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private void prompt(long chat, String command, String hint) {
+        String language = lang(chat);
+        var now = java.time.Instant.now();
+        prompts.values().removeIf(p -> !p.until().isAfter(now));
+        if (telegramDeliveryService.sendText(chat, hint, PremiumAccess.button(BotActions.cancel(language), "nav:close"))) {
+            prompts.put(chat, new PendingText(command, now.plusSeconds(1800), null));
+        }
+    }
+
+    private boolean acceptPrompt(long chat, String text) {
+        PendingText p = prompts.remove(chat);
+        if (p == null) return false;
+        String language = lang(chat);
+        if (!p.until().isAfter(java.time.Instant.now()) || p.token() != null || text.isBlank()) {
+            sendMessage(chat, BotActions.label(language, "Откройте действие заново.", "Відкрийте дію ще раз.",
+                    "Zvolte akci znovu.", "Please choose the action again."));
+            return true;
+        }
+        if (p.command().equals("/paysupport")) {
+            if (text.length() > 3500) prompt(chat, p.command(), "⚠️ ≤ 3500");
+            else handleCommand(chat, null, language, "/paysupport " + text);
+            return true;
+        }
+        if (!isAdmin(chat)) return true;
+        boolean grant = p.command().equals("/admin_premium");
+        if (grant && (!text.matches("[1-9][0-9]{0,17} +[0-9]{1,4}") || Integer.parseInt(text.split(" +")[1]) > 3650)) {
+            promptGrant(chat);
+            return true;
+        }
+        if (text.length() > 3900) {
+            prompt(chat, p.command(), "⚠️ ≤ 3900");
+            return true;
+        }
+        String token = java.util.UUID.randomUUID().toString();
+        String title = grant ? "Premium · ID " + text.replaceFirst(" +", " · ") + " " +
+                BotActions.label(language, "дн.", "дн.", "dní", "days")
+                : (p.command().startsWith("/admin_reply") ? "🚗 № " : "💬 ID ") + p.command().split(" ")[1] + "\n" + text;
+        var keyboard = PremiumAccess.button("✅ " + BotActions.label(language, "Подтвердить", "Підтвердити", "Potvrdit", "Confirm"), "nav:confirm:" + token);
+        if (telegramDeliveryService.sendText(chat, title, BotActions.append(keyboard, BotActions.row(BotActions.cancel(language), "nav:close")))) {
+            prompts.put(chat, new PendingText(p.command() + " " + text, p.until(), token));
+        }
+        return true;
+    }
+
+    private void promptGrant(long chat) {
+        prompt(chat, "/admin_premium", BotActions.label(lang(chat),
+                "Введите ID и число дней через пробел (0 — отключить).",
+                "Введіть ID і кількість днів через пробіл (0 — вимкнути).",
+                "Zadejte ID a počet dní oddělené mezerou (0 pro odebrání přístupu).",
+                "Enter the ID and days separated by a space (0 to revoke access).") + "\n123456789 30");
+    }
+
+    private void navigate(long chat, String action, String username, String locale) {
+        String language = lang(chat);
+        if (action.startsWith("confirm:")) {
+            if (!isAdmin(chat)) return;
+            PendingText p = prompts.get(chat);
+            if (p != null && p.token() != null && action.equals("confirm:" + p.token())
+                    && prompts.remove(chat, p) && p.until().isAfter(java.time.Instant.now())) {
+                if (p.command().startsWith("/admin_payreply ")) handleCommand(chat, username, locale, p.command());
+                else selection.handle(chat, p.command(), language, adminChatIds);
+            } else sendMessage(chat, "⌛", BotActions.dashboard(language));
+            return;
+        }
+        if (action.equals("close")) {
+            if (isAdmin(chat)) sendMessage(chat, "🛠 AutoCZ", BotActions.dashboard(language));
+            else selection.handle(chat, "/premium", language, adminChatIds);
+            return;
+        }
+        if (action.matches("help|start|services|paysupport|filter|myfilter|find|favorites|language|resetfilter|sell")) {
+            handleCommand(chat, username, locale, "/" + action);
+            return;
+        }
+        if (!isAdmin(chat)) return;
+        if (action.equals("grant")) promptGrant(chat);
+        else if (action.matches("admin|admin_(owner_list|incomplete|premium_stats|premium_broadcast|bank|payments)")) {
+            handleCommand(chat, username, locale, "/" + action);
+        } else if (action.matches("admin_(picks|premium|pick:[1-9][0-9]{0,17})")) {
+            selection.handle(chat, "/" + action.replace(':', ' '), language, adminChatIds);
+        } else if (action.matches("admin_(reply|payreply):[1-9][0-9]{0,17}")) {
+            prompt(chat, "/" + action.replace(':', ' '), BotActions.reply(language) + " · " + action.split(":")[1] + " · ≤ 3900");
+        }
+    }
+
+    private void sendListingPrompt(long chat, String field, String text) {
+        BotStep step = userStateService.getStep(chat);
+        var keyboard = BotActions.listing(lang(chat), field, step);
+        if (step == BotStep.SELL_EDIT_VALUE) {
+            var edit = userListingService.findEditSession(chat).orElse(null);
+            if (edit == null) return;
+            if (!field.equals(edit.field())) {
+                keyboard = BotActions.listing(lang(chat), edit.field(), step);
+                text = sellInvalid(chat, edit.field());
+            }
+            for (var row : keyboard.getKeyboard()) {
+                for (var button : row) button.setCallbackData(button.getCallbackData() + ":" + edit.carId());
+            }
+        }
+        sendMessage(chat, text, keyboard);
+    }
+
+    private void listingAction(long chat, String data, String username) {
+        String[] parts = data.split(":");
+        BotStep step = userStateService.getStep(chat);
+        if (step == null || parts.length < 4 || !step.name().equals(parts[2])) return;
+        if (step == BotStep.SELL_EDIT_VALUE) {
+            var edit = userListingService.findEditSession(chat).orElse(null);
+            if (edit == null || parts.length != 5 || !parts[4].equals(edit.carId().toString()) || !parts[3].equals(edit.field())) return;
+            if (parts[1].equals("cancel")) handleListingEditText(chat, "/cancel");
+            else if (parts[1].equals("skip") && (edit.field().equals("photo") || edit.field().equals("description"))) {
+                handleListingEditText(chat, "/skip");
+            }
+        } else if (isSellStep(step)) {
+            if (parts[1].equals("cancel")) cancelSellFlow(chat);
+            else if (parts[1].equals("skip") && (step == BotStep.SELL_DESCRIPTION || step == BotStep.SELL_PHOTO)) {
+                handleSellText(chat, username, "/skip");
+            }
+        }
+    }
+
+    private void paymentMessage(long chat, String text) {
+        sendMessage(chat, text, InlineKeyboardMarkup.builder().keyboard(List.of(BotActions.support(lang(chat)),
+                BotActions.row("⬅️ Premium", "filter_premium"))).build());
+    }
+
     private void handleCommand(Long chatId, String username, String telegramLanguageCode, String text) {
         switch (botInputParser.command(text)) {
             case "/start" -> {
@@ -470,7 +601,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 if (chatId <= 0 || !isAdmin(chatId)) return;
                 String[] parts = text.split("\\s+", 3);
                 if (parts.length != 3 || !parts[1].matches("[1-9][0-9]{0,17}") || parts[2].length() > 3900) {
-                    sendMessage(chatId, "/admin_payreply ID текст");
+                    sendMessage(chatId, BotActions.reply(lang(chatId)) + " · ID · ≤ 3900", BotActions.dashboard(lang(chatId)));
                     return;
                 }
                 boolean sent = telegramDeliveryService.sendText(Long.parseLong(parts[1]), "🆘 AutoCZ Premium\n" + parts[2], null);
@@ -480,18 +611,22 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 if (chatId <= 0) return;
                 String problem = text.replaceFirst("^\\S+\\s*", "");
                 if (!problem.isBlank()) {
-                    boolean sent = notifyPaymentAdmins("🆘 Stars · ID " + chatId + "\n/admin_payreply " + chatId
-                            + " текст\n\n" + problem.substring(0, Math.min(3500, problem.length())));
-                    sendMessage(chatId, sent ? "✅ AutoCZ · ID " + chatId : "⚠️ /paysupport · ❌");
+                    boolean sent = false;
+                    for (long admin : adminChatIds) {
+                        if (admin > 0) sent |= telegramDeliveryService.sendText(admin, "🆘 AutoCZ Premium · ID " + chatId
+                                + "\n\n" + problem.substring(0, Math.min(3500, problem.length())),
+                                PremiumAccess.button(BotActions.reply(lang(admin)), "nav:admin_payreply:" + chatId));
+                    }
+                    paymentMessage(chatId, sent ? "✅ AutoCZ · ID " + chatId : "⚠️ AutoCZ · ❌");
                     return;
                 }
                 String hint = switch (lang(chatId)) {
-                    case "ru" -> "Опишите проблему и дату платежа после команды. Без паролей и реквизитов.";
-                    case "uk" -> "Опишіть проблему та дату оплати після команди. Без паролів і реквізитів.";
-                    case "cs" -> "Za příkaz napište problém a datum platby. Bez hesel a bankovních údajů.";
-                    default -> "Add your issue and payment date after the command. No passwords or bank details.";
+                    case "ru" -> "Опишите проблему и дату платежа одним сообщением. Без паролей и реквизитов.";
+                    case "uk" -> "Опишіть проблему та дату оплати одним повідомленням. Без паролів і реквізитів.";
+                    case "cs" -> "V jedné zprávě popište problém a datum platby. Bez hesel a bankovních údajů.";
+                    default -> "Describe the issue and payment date in one message. No passwords or bank details.";
                 };
-                sendMessage(chatId, "/paysupport …\n" + hint);
+                prompt(chatId, "/paysupport", hint);
             }
             case "/filters" -> showFilterSlots(chatId);
             case "/myfilter" -> {
@@ -638,13 +773,13 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
 
     private void sendStarReview(long admin, StarPayments.Review request) {
         sendMessage(admin, "Получено 350 ⭐ · №" + request.id() + " · ID " + request.chat(),
-                PremiumAccess.button("✅ Активировать Premium +30 дней", "stars:approve:" + request.id()));
+                PremiumAccess.button("✅ Premium +30 " + BotActions.label(lang(admin), "дней", "днів", "dní", "days"), "stars:approve:" + request.id()));
     }
 
     private void sendBankReview(long admin, BankPayments.Request request) {
-        var keyboard = PremiumAccess.button("✅ Подтвердить", "bank:yes:" + request.id());
+        var keyboard = PremiumAccess.button("✅ " + BotActions.label(lang(admin), "Подтвердить", "Підтвердити", "Potvrdit", "Confirm"), "bank:yes:" + request.id());
         var rows = new java.util.ArrayList<>(keyboard.getKeyboard());
-        rows.addAll(PremiumAccess.button("❌ Отклонить", "bank:no:" + request.id()).getKeyboard());
+        rows.addAll(PremiumAccess.button("❌ " + BotActions.label(lang(admin), "Отклонить", "Відхилити", "Zamítnout", "Reject"), "bank:no:" + request.id()).getKeyboard());
         sendMessage(admin, "Сверьте поступление в банке • " + request.amount() + " Kč\nVS " + request.id()
                 + "\nChat ID " + request.chat() + " • Premium +" + request.days() + " дней",
                 InlineKeyboardMarkup.builder().keyboard(rows).build());
@@ -653,7 +788,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
     private void showPremiumStats(long chat, int days) {
         var row = new org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow();
         for (int period : new int[]{7, 30, 0}) {
-            row.addAll(PremiumAccess.button(period == 0 ? "Всё время" : period + " дней",
+            row.addAll(PremiumAccess.button(period == 0 ? BotActions.label(lang(chat), "Всё время", "Увесь час", "Celkem", "All time") : period + " " + BotActions.label(lang(chat), "дней", "днів", "dní", "days"),
                     "premium_stats:" + period).getKeyboard().get(0));
         }
         sendMessage(chat, analytics.report(days), InlineKeyboardMarkup.builder().keyboard(List.of(row)).build());
@@ -666,11 +801,11 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
     private void showPaymentMethods(long chat) {
         String language = lang(chat);
         if (paymentPending(chat)) {
-            sendMessage(chat, BankPayments.copy(language).pending() + "\n/paysupport");
+            paymentMessage(chat, BankPayments.copy(language).pending());
             return;
         }
         if (adminChatIds.stream().noneMatch(id -> id > 0)) {
-            sendMessage(chat, "⚠️ AutoCZ Premium · /paysupport");
+            paymentMessage(chat, "⚠️ AutoCZ Premium");
             return;
         }
         var rows = new ArrayList<org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow>();
@@ -702,16 +837,16 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             }
             sendMessage(chat, "VS " + result.id() + (approve ? " подтверждён" : " отклонён"));
             var target = BankPayments.copy(lang(result.chat()));
-            sendMessage(result.chat(), (approve ? target.approved() : target.rejected()) + " VS " + result.id());
+            paymentMessage(result.chat(), (approve ? target.approved() : target.rejected()) + " VS " + result.id());
             return;
         }
         if (data.matches("bank:paid:[0-9]{1,10}")) {
             var request = bank.submit(chat, Long.parseLong(data.split(":")[2]));
             if (request == null) {
-                sendMessage(chat, "/premium · /paysupport");
+                paymentMessage(chat, "⚠️ AutoCZ Premium");
                 return;
             }
-            sendMessage(chat, copy.pending() + " VS " + request.id());
+            paymentMessage(chat, copy.pending() + " VS " + request.id());
             adminChatIds.stream().filter(id -> id > 0).forEach(id -> sendBankReview(id, request));
             return;
         }
@@ -721,17 +856,17 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         }
         var method = bank.methods().stream().filter(m -> data.equals("bank:method:" + m.code())).findFirst().orElse(null);
         if (!bankEnabled || adminChatIds.stream().noneMatch(id -> id > 0) || method == null) {
-            sendMessage(chat, "/premium · /paysupport");
+            paymentMessage(chat, "⚠️ AutoCZ Premium");
             return;
         }
         if (!stars.pending(chat).isEmpty()) {
-            sendMessage(chat, copy.pending() + "\n/paysupport");
+            paymentMessage(chat, copy.pending());
             return;
         }
         var request = bank.open(chat);
         if (request != null && request.status().equals("OPEN")) analytics.record(chat, PremiumAnalytics.Event.BANK);
-        if (request == null) sendMessage(chat, "/start · /paysupport");
-        else if ("PENDING".equals(request.status())) sendMessage(chat, copy.pending() + " VS " + request.id());
+        if (request == null) paymentMessage(chat, "⚠️ AutoCZ Premium");
+        else if ("PENDING".equals(request.status())) paymentMessage(chat, copy.pending() + " VS " + request.id());
         else {
             var rows = new ArrayList<>(PremiumAccess.button(copy.paid(), "bank:paid:" + request.id()).getKeyboard());
             if (method.online()) {
@@ -740,10 +875,11 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                         .text(method.label()).url(method.destination()).build());
                 rows.add(0, link);
             }
+            rows.add(BotActions.support(lang(chat)));
             rows.addAll(PremiumAccess.button("⬅️", "premium:pay").getKeyboard());
             sendMessage(chat, "💎 AutoCZ Premium · " + method.label() + "\n\n" + copy.instructions()
                     + (method.online() ? "" : "\n\n" + method.destination())
-                    + "\nVariabilní symbol (VS) " + request.id() + "\n/paysupport",
+                    + "\nVariabilní symbol (VS) " + request.id(),
                     InlineKeyboardMarkup.builder().keyboard(rows).build());
         }
     }
@@ -751,11 +887,24 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
     private void handleCallback(Update update) throws Exception {
         String data = botInputParser.callbackData(update.getCallbackQuery().getData());
         Long chatId = update.getCallbackQuery().getMessage().getChatId();
+        if ((data.startsWith("nav:") || data.startsWith("listing:")) &&
+                (chatId <= 0 || !chatId.equals(update.getCallbackQuery().getFrom().getId()))) return;
+        if (!data.startsWith("nav:confirm:")) prompts.remove(chatId);
         selection.cancelInput(chatId);
         if (!data.startsWith("survey:")) log.info("BOT CALLBACK chatId={} data={}", chatId, data);
         String callbackId = update.getCallbackQuery().getId();
 
         answerCallback(callbackId);
+        if (data.startsWith("nav:") || data.startsWith("listing:")) {
+            var from = update.getCallbackQuery().getFrom();
+            if (data.startsWith("nav:")) navigate(chatId, data.substring(4), from.getUserName(), from.getLanguageCode());
+            else listingAction(chatId, data, from.getUserName());
+            return;
+        }
+        if ("premium:pick_cancel".equals(data)) {
+            if (chatId > 0) selection.handle(chatId, "/premium", lang(chatId), adminChatIds);
+            return;
+        }
         if ("premium_launch:open".equals(data) || "premium_launch:trial".equals(data)) {
             if (chatId <= 0 || !chatId.equals(update.getCallbackQuery().getFrom().getId())) return;
             boolean activate = "premium_launch:trial".equals(data);
@@ -767,7 +916,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         if ("premium_launch:send".equals(data)) {
             if (chatId <= 0 || !isAdmin(chatId) || !chatId.equals(update.getCallbackQuery().getFrom().getId())) return;
             if (announcement.enqueue(chatId)) {
-                sendMessage(chatId, "Рассылка запущена. Статус — /admin_premium_broadcast");
+                sendMessage(chatId, "📣 ✅", PremiumAccess.button(BotActions.label(lang(chatId), "Статус", "Статус", "Stav", "Status"), "nav:admin_premium_broadcast"));
                 announcement.dispatch();
             } else sendMessage(chatId, announcement.status());
             return;
@@ -787,7 +936,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             if (target == null) sendMessage(chatId, "Платёж уже обработан, возвращён или подписчик не найден.");
             else {
                 sendMessage(chatId, "Premium +30 дней · ID " + target);
-                sendMessage(target, BankPayments.copy(lang(target)).approved());
+                paymentMessage(target, BankPayments.copy(lang(target)).approved());
             }
             return;
         }
@@ -801,7 +950,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         }
         if (chatId > 0 && "premium:stars".equals(data) && chatId.equals(update.getCallbackQuery().getFrom().getId())) {
             if (paymentPending(chatId)) {
-                sendMessage(chatId, BankPayments.copy(lang(chatId)).pending() + "\n/paysupport");
+                paymentMessage(chatId, BankPayments.copy(lang(chatId)).pending());
                 return;
             }
             if (adminChatIds.stream().noneMatch(id -> id > 0)) {
@@ -812,7 +961,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 telegramClient.execute(StarPayments.invoice(chatId, lang(chatId)));
                 analytics.record(chatId, PremiumAnalytics.Event.STARS);
             } catch (Exception ex) {
-                sendMessage(chatId, "⚠️ AutoCZ Premium · /paysupport");
+                paymentMessage(chatId, "⚠️ AutoCZ Premium");
                 throw ex;
             }
             return;
@@ -1644,7 +1793,8 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         sendMessage(
                 chatId,
                 messages.get(lang(chatId), "services.text"),
-                keyboardFactory.servicesKeyboard(lang(chatId))
+                isAdmin(chatId) ? BotActions.append(keyboardFactory.servicesKeyboard(lang(chatId)), BotActions.admin(lang(chatId)))
+                        : keyboardFactory.servicesKeyboard(lang(chatId))
         );
     }
 
@@ -1961,7 +2111,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         sendMessage(
                 chatId,
                 messages.get(lang(chatId), "help.text"),
-                keyboardFactory.mainMenuKeyboard(lang(chatId))
+                keyboardFactory.helpKeyboard(lang(chatId))
         );
     }
 
@@ -1993,7 +2143,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         userListingService.startDraft(chatId);
         userStateService.setStep(chatId, BotStep.SELL_BRAND);
 
-        sendMessage(chatId, sellPrompt(chatId, "brand"), keyboardFactory.mainMenuKeyboard(lang(chatId)));
+        sendListingPrompt(chatId, "brand", sellPrompt(chatId, "brand"));
     }
 
     private void startSellFlowSafely(Long chatId) {
@@ -2002,11 +2152,11 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         } catch (Exception e) {
             log.error("SELL FLOW start failed chatId={}", chatId, e);
             sendMessage(chatId, switch (lang(chatId)) {
-                case "ru" -> "Не удалось запустить добавление авто. Попробуйте команду /sell.";
-                case "uk" -> "Не вдалося запустити додавання авто. Спробуйте команду /sell.";
-                case "cs" -> "Nepodařilo se spustit přidání auta. Zkuste příkaz /sell.";
-                default -> "Could not start car listing. Try /sell.";
-            });
+                case "ru" -> "Не удалось запустить добавление авто.";
+                case "uk" -> "Не вдалося запустити додавання авто.";
+                case "cs" -> "Nepodařilo se spustit přidání auta.";
+                default -> "Could not start car listing.";
+            }, PremiumAccess.button(keyboardFactory.sellMenuText(lang(chatId)), "nav:sell"));
         }
     }
 
@@ -2025,80 +2175,80 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             case SELL_BRAND -> {
                 draft.brand = normalizeSellBrand(text);
                 userStateService.setStep(chatId, BotStep.SELL_TITLE);
-                sendMessage(chatId, sellPrompt(chatId, "title"));
+                sendListingPrompt(chatId, "title", sellPrompt(chatId, "title"));
             }
             case SELL_TITLE -> {
                 draft.title = limitText(text, 180);
                 userStateService.setStep(chatId, BotStep.SELL_PRICE);
-                sendMessage(chatId, sellPrompt(chatId, "price"));
+                sendListingPrompt(chatId, "price", sellPrompt(chatId, "price"));
             }
             case SELL_PRICE -> {
                 Integer price = parsePositiveInt(text);
                 if (price == null || price < 1000 || price > 20_000_000) {
-                    sendMessage(chatId, sellInvalid(chatId, "price"));
+                    sendListingPrompt(chatId, "price", sellInvalid(chatId, "price"));
                     return;
                 }
                 draft.priceValue = price;
                 userStateService.setStep(chatId, BotStep.SELL_YEAR);
-                sendMessage(chatId, sellPrompt(chatId, "year"));
+                sendListingPrompt(chatId, "year", sellPrompt(chatId, "year"));
             }
             case SELL_YEAR -> {
                 Integer year = parsePositiveInt(text);
                 int currentYear = LocalDateTime.now().getYear() + 1;
                 if (year == null || year < 1980 || year > currentYear) {
-                    sendMessage(chatId, sellInvalid(chatId, "year"));
+                    sendListingPrompt(chatId, "year", sellInvalid(chatId, "year"));
                     return;
                 }
                 draft.year = year;
                 userStateService.setStep(chatId, BotStep.SELL_MILEAGE);
-                sendMessage(chatId, sellPrompt(chatId, "mileage"));
+                sendListingPrompt(chatId, "mileage", sellPrompt(chatId, "mileage"));
             }
             case SELL_MILEAGE -> {
                 Integer mileage = parsePositiveInt(text);
                 if (mileage == null || mileage < 0 || mileage > 1_000_000) {
-                    sendMessage(chatId, sellInvalid(chatId, "mileage"));
+                    sendListingPrompt(chatId, "mileage", sellInvalid(chatId, "mileage"));
                     return;
                 }
                 draft.mileage = mileage;
                 userStateService.setStep(chatId, BotStep.SELL_LOCATION);
-                sendMessage(chatId, sellPrompt(chatId, "location"));
+                sendListingPrompt(chatId, "location", sellPrompt(chatId, "location"));
             }
             case SELL_LOCATION -> {
                 draft.location = limitText(text, 120);
                 userStateService.setStep(chatId, BotStep.SELL_FUEL_TYPE);
-                sendMessage(chatId, sellPrompt(chatId, "fuel"));
+                sendListingPrompt(chatId, "fuel", sellPrompt(chatId, "fuel"));
             }
             case SELL_FUEL_TYPE -> {
                 draft.fuelType = normalizeSellFuel(text);
                 if (draft.fuelType == null) {
-                    sendMessage(chatId, sellInvalid(chatId, "fuel"));
+                    sendListingPrompt(chatId, "fuel", sellInvalid(chatId, "fuel"));
                     return;
                 }
                 userStateService.setStep(chatId, BotStep.SELL_TRANSMISSION);
-                sendMessage(chatId, sellPrompt(chatId, "transmission"));
+                sendListingPrompt(chatId, "transmission", sellPrompt(chatId, "transmission"));
             }
             case SELL_TRANSMISSION -> {
                 draft.transmission = normalizeSellTransmission(text);
                 if (draft.transmission == null) {
-                    sendMessage(chatId, sellInvalid(chatId, "transmission"));
+                    sendListingPrompt(chatId, "transmission", sellInvalid(chatId, "transmission"));
                     return;
                 }
                 userStateService.setStep(chatId, BotStep.SELL_CAR_TYPE);
-                sendMessage(chatId, sellPrompt(chatId, "carType"));
+                sendListingPrompt(chatId, "carType", sellPrompt(chatId, "carType"));
             }
             case SELL_CAR_TYPE -> {
                 draft.carType = normalizeSellCarType(text);
                 if (draft.carType == null) {
-                    sendMessage(chatId, sellInvalid(chatId, "carType"));
+                    sendListingPrompt(chatId, "carType", sellInvalid(chatId, "carType"));
                     return;
                 }
                 userStateService.setStep(chatId, BotStep.SELL_CONTACT);
-                sendMessage(chatId, sellPrompt(chatId, "contact"));
+                sendListingPrompt(chatId, "contact", sellPrompt(chatId, "contact"));
             }
             case SELL_CONTACT -> {
                 draft.sellerContact = limitText(text, 180);
                 userStateService.setStep(chatId, BotStep.SELL_DESCRIPTION);
-                sendMessage(chatId, sellPrompt(chatId, "description"));
+                sendListingPrompt(chatId, "description", sellPrompt(chatId, "description"));
             }
             case SELL_DESCRIPTION -> {
                 if ("/skip".equalsIgnoreCase(text) || "skip".equalsIgnoreCase(text)) {
@@ -2107,7 +2257,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                     draft.description = limitText(text, 1000);
                 }
                 userStateService.setStep(chatId, BotStep.SELL_PHOTO);
-                sendMessage(chatId, sellPrompt(chatId, "photo"));
+                sendListingPrompt(chatId, "photo", sellPrompt(chatId, "photo"));
             }
             case SELL_PHOTO -> {
                 if ("/skip".equalsIgnoreCase(text) || "skip".equalsIgnoreCase(text)) {
@@ -2115,7 +2265,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                     sendMessage(chatId, buildSellPreview(chatId, draft), keyboardFactory.sellConfirmKeyboard(lang(chatId)));
                     return;
                 }
-                sendMessage(chatId, sellInvalid(chatId, "photo"));
+                sendListingPrompt(chatId, "photo", sellInvalid(chatId, "photo"));
             }
             case SELL_CONFIRM -> {
                 userStateService.setStep(chatId, BotStep.SELL_CONFIRM);
@@ -2137,7 +2287,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 .orElse(null);
 
         if (bestPhoto == null || bestPhoto.getFileId() == null || bestPhoto.getFileId().isBlank()) {
-            sendMessage(chatId, sellInvalid(chatId, "photo"));
+            sendListingPrompt(chatId, "photo", sellInvalid(chatId, "photo"));
             return;
         }
 
@@ -2168,7 +2318,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
     private void handleMyCars(Long chatId) {
         List<CarEntity> cars = userListingService.findListings(chatId);
         if (cars.isEmpty()) {
-            sendMessage(chatId, myCarsEmptyText(chatId), keyboardFactory.mainMenuKeyboard(lang(chatId)));
+            sendMessage(chatId, myCarsEmptyText(chatId), PremiumAccess.button(keyboardFactory.sellMenuText(lang(chatId)), "nav:sell"));
             return;
         }
 
@@ -2236,7 +2386,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         }
         if (userListingService.startEditing(chatId, carId, field)) {
             userStateService.setStep(chatId, BotStep.SELL_EDIT_VALUE);
-            sendMessage(chatId, editListingPrompt(chatId, field));
+            sendListingPrompt(chatId, field, editListingPrompt(chatId, field));
         } else {
             sendMessage(chatId, listingOwnershipDeniedText(chatId));
         }
@@ -2261,7 +2411,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 applyListingEdit(chatId, session, null);
                 return;
             }
-            sendMessage(chatId, sellInvalid(chatId, "photo"));
+            sendListingPrompt(chatId, "photo", sellInvalid(chatId, "photo"));
             return;
         }
 
@@ -2271,7 +2421,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
     private void handleListingEditPhoto(Long chatId, List<PhotoSize> photos) {
         UserListingService.EditSession session = userListingService.findEditSession(chatId).orElse(null);
         if (session == null || !"photo".equals(session.field())) {
-            sendMessage(chatId, sellInvalid(chatId, "photo"));
+            sendListingPrompt(chatId, "photo", sellInvalid(chatId, "photo"));
             return;
         }
 
@@ -2280,7 +2430,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 .orElse(null);
 
         if (bestPhoto == null || bestPhoto.getFileId() == null || bestPhoto.getFileId().isBlank()) {
-            sendMessage(chatId, sellInvalid(chatId, "photo"));
+            sendListingPrompt(chatId, "photo", sellInvalid(chatId, "photo"));
             return;
         }
 
@@ -2294,7 +2444,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             return;
         }
         if (result.status() == UserListingService.UpdateResult.Status.INVALID_VALUE) {
-            sendMessage(chatId, sellInvalid(chatId, session.field()));
+            sendListingPrompt(chatId, session.field(), sellInvalid(chatId, session.field()));
             return;
         }
         if (result.status() != UserListingService.UpdateResult.Status.UPDATED) {
@@ -2360,7 +2510,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
 
         for (Long adminChatId : adminChatIds) {
             log.info("USER LISTING notifying adminChatId={} carId={}", adminChatId, car.getId());
-            sendCarMessage(adminChatId, car, text, keyboardFactory.sellAdminReviewKeyboard(car.getId()));
+            sendCarMessage(adminChatId, car, text, keyboardFactory.sellAdminReviewKeyboard(lang(adminChatId), car.getId()));
         }
     }
 
@@ -2474,19 +2624,19 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 default -> "Enter buyer contact: phone or @username";
             };
             case "description" -> switch (lang) {
-                case "ru" -> "Добавьте описание авто: состояние, комплектация, сервис, нюансы. Или напишите /skip, чтобы пропустить.";
-                case "uk" -> "Додайте опис авто: стан, комплектація, сервіс, нюанси. Або напишіть /skip, щоб пропустити.";
-                case "cs" -> "Přidejte popis auta: stav, výbava, servis, poznámky. Nebo napište /skip pro přeskočení.";
-                default -> "Add car description: condition, equipment, service, notes. Or type /skip to skip.";
+                case "ru" -> "Добавьте описание авто: состояние, комплектация, сервис, нюансы.";
+                case "uk" -> "Додайте опис авто: стан, комплектація, сервіс, нюанси.";
+                case "cs" -> "Přidejte popis auta: stav, výbava, servis, poznámky.";
+                default -> "Add car description: condition, equipment, service, notes.";
             };
             case "photo" -> switch (lang) {
-                case "ru" -> "Пришлите одно фото авто или напишите /skip, чтобы пропустить.";
-                case "uk" -> "Надішліть одне фото авто або напишіть /skip, щоб пропустити.";
-                case "cs" -> "Pošlete jednu fotku auta nebo napište /skip pro přeskočení.";
-                default -> "Send one car photo or type /skip to skip.";
+                case "ru" -> "Пришлите одно фото авто.";
+                case "uk" -> "Надішліть одне фото авто.";
+                case "cs" -> "Pošlete jednu fotku auta.";
+                default -> "Send one car photo.";
             };
-            default -> "/cancel";
-        } + "\n\n/cancel";
+            default -> BotActions.cancel(lang(chatId));
+        };
     }
 
     private String sellInvalid(Long chatId, String field) {
@@ -2519,10 +2669,10 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
 
     private String myCarsEmptyText(Long chatId) {
         return switch (lang(chatId)) {
-            case "ru" -> "У вас пока нет объявлений. Используйте /sell.";
-            case "uk" -> "У вас поки немає оголошень. Використайте /sell.";
-            case "cs" -> "Zatím nemáte žádné inzeráty. Použijte /sell.";
-            default -> "You do not have listings yet. Use /sell.";
+            case "ru" -> "У вас пока нет объявлений.";
+            case "uk" -> "У вас поки немає оголошень.";
+            case "cs" -> "Zatím nemáte žádné inzeráty.";
+            default -> "You do not have listings yet.";
         };
     }
 
@@ -2584,7 +2734,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             case "transmission" -> sellPrompt(chatId, "transmission");
             case "carType" -> sellPrompt(chatId, "carType");
             case "photo" -> sellPrompt(chatId, "photo");
-            default -> "/cancel";
+            default -> BotActions.cancel(lang(chatId));
         };
     }
 
@@ -3628,19 +3778,9 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 + "\n\nОстанній запуск планувальника:\n"
                 + parserDiagnostics
                 + "\n\nДіагностика твого фільтра:\n"
-                + filterDiagnostics
-                + "\n\nАдмін-команди:\n"
-                + "- /admin_picks — заявки на підбір авто\n"
-                + "- /admin_premium — статистика Premium\n"
-                + "- /admin_premium_stats — аналітика та опитування\n"
-                + "- /admin_premium_broadcast — анонс Premium та стан розсилки\n"
-                + "- /admin_payments — платежі Stars\n"
-                + "- /admin_bank — перевірити перекази (до 10)\n"
-                + "- /admin_premium ID дні — надати Premium (0 — скасувати)\n"
-                + "- /admin_owner_list — останні оголошення користувачів\n"
-                + "- /admin_incomplete — авто з неповними даними фільтрів";
+                + filterDiagnostics;
 
-        sendMessage(chatId, text);
+        sendMessage(chatId, text, BotActions.dashboard(lang(chatId)));
         sendPendingUserListings(chatId);
     }
 
@@ -3667,7 +3807,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
 
         for (CarEntity car : cars) {
             InlineKeyboardMarkup keyboard = "PENDING".equalsIgnoreCase(car.getListingStatus())
-                    ? keyboardFactory.sellAdminReviewKeyboard(car.getId())
+                    ? keyboardFactory.sellAdminReviewKeyboard(lang(chatId), car.getId())
                     : null;
             sendCarMessage(chatId, car, formatAdminUserListing(car), keyboard);
         }
@@ -3806,7 +3946,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                     adminChatId,
                     car,
                     formatUserListing("uk", car),
-                    keyboardFactory.sellAdminReviewKeyboard(car.getId())
+                    keyboardFactory.sellAdminReviewKeyboard(lang(adminChatId), car.getId())
             );
         }
     }

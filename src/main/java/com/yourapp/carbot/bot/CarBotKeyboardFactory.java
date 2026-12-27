@@ -61,10 +61,25 @@ public class CarBotKeyboardFactory {
                 .build();
     }
 
+    public InlineKeyboardMarkup helpKeyboard(String lang) {
+        return InlineKeyboardMarkup.builder().keyboard(List.of(
+                singleButtonRow(messages.get(lang, "menu.filter"), "nav:filter"),
+                singleButtonRow(messages.get(lang, "menu.myFilter"), "nav:myfilter"),
+                singleButtonRow(messages.get(lang, "menu.search"), "nav:find"),
+                singleButtonRow(messages.get(lang, "menu.services"), "nav:services"),
+                singleButtonRow(messages.get(lang, "menu.favorites"), "nav:favorites"),
+                singleButtonRow(messages.get(lang, "menu.language"), "nav:language"),
+                singleButtonRow(messages.get(lang, "button.resetFilter"), "nav:resetfilter"),
+                BotActions.home(lang))).build();
+    }
+
     public InlineKeyboardMarkup servicesKeyboard(String lang) {
         List<InlineKeyboardRow> rows = new ArrayList<>();
 
         rows.add(singleButtonRow(myCarsMenuText(lang), "sell_mycars"));
+        rows.add(BotActions.row("❓ " + BotActions.label(lang, "Помощь", "Допомога", "Nápověda", "Help"), "nav:help"));
+        rows.add(BotActions.support(lang));
+        rows.add(BotActions.home(lang));
         rows.add(singleButtonRow(
                 "\uD83C\uDDFA\uD83C\uDDE6 " + messages.get(lang, "services.dpDocument"),
                 "service_dp_document"
@@ -809,12 +824,12 @@ public class CarBotKeyboardFactory {
                 .build();
     }
 
-    public InlineKeyboardMarkup sellAdminReviewKeyboard(Long carId) {
+    public InlineKeyboardMarkup sellAdminReviewKeyboard(String lang, Long carId) {
         return InlineKeyboardMarkup.builder()
                 .keyboard(List.of(twoButtonsRow(
-                        "✅ Схвалити",
+                        "✅ " + BotActions.label(lang, "Одобрить", "Схвалити", "Schválit", "Approve"),
                         "sell_admin_approve:" + carId,
-                        "⛔ Відхилити",
+                        "⛔ " + BotActions.label(lang, "Отклонить", "Відхилити", "Zamítnout", "Reject"),
                         "sell_admin_reject:" + carId
                 )))
                 .build();
@@ -909,7 +924,7 @@ public class CarBotKeyboardFactory {
         return row;
     }
 
-    private String sellMenuText(String lang) {
+    String sellMenuText(String lang) {
         return switch (lang) {
             case "ru" -> "🚗 Продать авто";
             case "uk" -> "🚗 Продати авто";
