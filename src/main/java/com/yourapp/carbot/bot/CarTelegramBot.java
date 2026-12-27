@@ -1806,8 +1806,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         sendMessage(
                 chatId,
                 messages.get(lang(chatId), "services.text"),
-                isAdmin(chatId) ? BotActions.append(keyboardFactory.servicesKeyboard(lang(chatId)), BotActions.admin(lang(chatId)))
-                        : keyboardFactory.servicesKeyboard(lang(chatId))
+                keyboardFactory.servicesKeyboard(lang(chatId), isAdmin(chatId))
         );
     }
 

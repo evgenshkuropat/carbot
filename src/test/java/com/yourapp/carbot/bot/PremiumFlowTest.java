@@ -471,7 +471,12 @@ class PremiumFlowTest {
             assertEquals("✅ " + approve, factory.sellAdminReviewKeyboard(lang, 1L).getKeyboard().get(0).get(0).getText());
             assertEquals(10, BotActions.dashboard(lang).getKeyboard().size());
             assertEquals(8, factory.helpKeyboard(lang).getKeyboard().size());
-            assertTrue(factory.servicesKeyboard(lang).getKeyboard().stream().anyMatch(row -> "nav:help".equals(row.get(0).getCallbackData())));
+            for (boolean admin : List.of(false, true)) {
+                var rows = factory.servicesKeyboard(lang, admin).getKeyboard();
+                assertEquals(admin, rows.stream().anyMatch(row -> "nav:admin".equals(row.get(0).getCallbackData())));
+                assertEquals("nav:help", rows.get(rows.size() - 2).get(0).getCallbackData());
+                assertEquals("nav:paysupport", rows.get(rows.size() - 1).get(0).getCallbackData());
+            }
         }
     }
 

@@ -73,12 +73,10 @@ public class CarBotKeyboardFactory {
                 BotActions.home(lang))).build();
     }
 
-    public InlineKeyboardMarkup servicesKeyboard(String lang) {
+    public InlineKeyboardMarkup servicesKeyboard(String lang, boolean admin) {
         List<InlineKeyboardRow> rows = new ArrayList<>();
 
         rows.add(singleButtonRow(myCarsMenuText(lang), "sell_mycars"));
-        rows.add(BotActions.row("❓ " + BotActions.label(lang, "Помощь", "Допомога", "Nápověda", "Help"), "nav:help"));
-        rows.add(BotActions.support(lang));
         rows.add(BotActions.home(lang));
         rows.add(singleButtonRow(
                 "\uD83C\uDDFA\uD83C\uDDE6 " + messages.get(lang, "services.dpDocument"),
@@ -99,6 +97,10 @@ public class CarBotKeyboardFactory {
                 "☕ " + messages.get(lang, "services.supportProject"),
                 "service_support_project"
         ));
+
+        if (admin) rows.add(BotActions.admin(lang));
+        rows.add(BotActions.row("❓ " + BotActions.label(lang, "Помощь", "Допомога", "Nápověda", "Help"), "nav:help"));
+        rows.add(BotActions.support(lang));
 
         return InlineKeyboardMarkup.builder()
                 .keyboard(rows)
