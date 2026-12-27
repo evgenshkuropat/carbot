@@ -67,7 +67,8 @@ class FavoritePriceRefreshTest {
             }
         };
         var history = new FavoritePriceHistory(db);
-        var task = new FavoritePriceRefresh(db, reader, history, new FavoritePriceAlerts(db, delivery), null);
+        var task = new FavoritePriceRefresh(db, reader, history, new FavoritePriceAlerts(db, delivery,
+                org.mockito.Mockito.mock(com.yourapp.carbot.bot.PremiumAnalytics.class)), null);
         task.refresh();
         assertEquals(0, reader.calls);
         var until = OffsetDateTime.now().plusDays(1);

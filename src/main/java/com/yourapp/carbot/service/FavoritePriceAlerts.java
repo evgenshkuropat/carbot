@@ -1,5 +1,7 @@
 package com.yourapp.carbot.service;
 
+import com.yourapp.carbot.bot.PremiumAnalytics;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -14,7 +16,10 @@ public class FavoritePriceAlerts {
     private final JdbcTemplate db;
     private final TelegramDeliveryService telegram;
 
-    public FavoritePriceAlerts(JdbcTemplate db, TelegramDeliveryService telegram) {
+    private final PremiumAnalytics analytics;
+
+    public FavoritePriceAlerts(JdbcTemplate db, TelegramDeliveryService telegram, PremiumAnalytics analytics) {
+        this.analytics = analytics;
         this.db = db;
         this.telegram = telegram;
     }
@@ -44,6 +49,7 @@ public class FavoritePriceAlerts {
                     if (!canSend(c, day) || !telegram.sendText(c.chat(), message(c), null)) continue;
                     remember(c);
                     sent++;
+                    analytics.record(c.chat(), PremiumAnalytics.Event.DROP);
                     db.update("""
                             UPDATE telegram_subscribers SET notifications_sent_today =
                               CASE WHEN notification_count_date=? THEN COALESCE(notifications_sent_today,0)+1 ELSE 1 END,

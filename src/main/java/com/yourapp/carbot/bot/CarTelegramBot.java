@@ -76,6 +76,8 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
     private final CarSelection selection;
     private final StarPayments stars;
     private final BankPayments bank;
+    private final PremiumAnalytics analytics;
+    private final TrialSurvey survey;
     @Value("${premium.bank.enabled:true}")
     private boolean bankEnabled;
 
@@ -102,6 +104,8 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             CarSelection selection,
             StarPayments stars,
             BankPayments bank,
+            PremiumAnalytics analytics,
+            TrialSurvey survey,
             MessageService messages,
             @Value("${support.raiffeisen-account:}") String supportRaiffeisenAccount,
             @Value("${telegram.bot.admin-chat-ids:}") String adminChatIdsRaw
@@ -128,6 +132,8 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         this.selection = selection;
         this.stars = stars;
         this.bank = bank;
+        this.analytics = analytics;
+        this.survey = survey;
         this.messages = messages;
         this.supportRaiffeisenAccount = supportRaiffeisenAccount;
         this.adminChatIds = parseAdminChatIds(adminChatIdsRaw);
@@ -217,6 +223,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
 
             String text = update.getMessage().getText().trim();
             Long chatId = update.getMessage().getChatId();
+            if (chatId > 0) analytics.record(chatId, PremiumAnalytics.Event.ACTIVE);
             if (userFilterService.restorePrimaryIfExpired(chatId)) {
                 searchWorkflowService.stop(chatId);
                 filterWorkflowService.finishEditing(chatId);
@@ -230,7 +237,9 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 }
             }
             if (chatId > 0 && CarSelection.handles(text)) {
+                if (CarSelection.opensPremium(text) || text.startsWith("/premium")) analytics.record(chatId, PremiumAnalytics.Event.OPEN);
                 selection.handle(chatId, text, lang(chatId), adminChatIds);
+                if (text.equals("/trial")) analytics.record(chatId, PremiumAnalytics.Event.ACTIVE);
                 return;
             }
 
@@ -430,6 +439,9 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 resetActiveInputFlows(chatId);
                 startNewFilterSetup(chatId);
             }
+            case "/admin_premium_stats" -> {
+                if (chatId > 0 && isAdmin(chatId)) showPremiumStats(chatId, 7);
+            }
             case "/admin_bank" -> {
                 if (chatId <= 0 || !isAdmin(chatId)) return;
                 var queue = bank.pending();
@@ -626,6 +638,15 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 InlineKeyboardMarkup.builder().keyboard(rows).build());
     }
 
+    private void showPremiumStats(long chat, int days) {
+        var row = new org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow();
+        for (int period : new int[]{7, 30, 0}) {
+            row.addAll(PremiumAccess.button(period == 0 ? "Всё время" : period + " дней",
+                    "premium_stats:" + period).getKeyboard().get(0));
+        }
+        sendMessage(chat, analytics.report(days), InlineKeyboardMarkup.builder().keyboard(List.of(row)).build());
+    }
+
     private void handleBank(long chat, String data) {
         var copy = BankPayments.copy(lang(chat));
         if (data.matches("bank:(yes|no):[0-9]{1,10}")) {
@@ -656,6 +677,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             return;
         }
         var request = bank.open(chat);
+        if (request != null && request.status().equals("OPEN")) analytics.record(chat, PremiumAnalytics.Event.BANK);
         if (request == null) sendMessage(chat, "/start · /paysupport");
         else if ("PENDING".equals(request.status())) sendMessage(chat, copy.pending() + " VS " + request.id());
         else sendMessage(chat, "AutoCZ Premium\n" + copy.instructions() + "\n\n" + bank.accounts()
@@ -666,10 +688,19 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
     private void handleCallback(Update update) throws Exception {
         String data = botInputParser.callbackData(update.getCallbackQuery().getData());
         Long chatId = update.getCallbackQuery().getMessage().getChatId();
-        log.info("BOT CALLBACK chatId={} data={}", chatId, data);
+        if (!data.startsWith("survey:")) log.info("BOT CALLBACK chatId={} data={}", chatId, data);
         String callbackId = update.getCallbackQuery().getId();
 
         answerCallback(callbackId);
+        if (data.startsWith("premium_stats:") || data.startsWith("survey:")) {
+            if (chatId <= 0 || !chatId.equals(update.getCallbackQuery().getFrom().getId())) return;
+            if (data.startsWith("survey:")) survey.answer(chatId, data, lang(chatId));
+            else if (isAdmin(chatId) && data.matches("premium_stats:(7|30|0)")) {
+                showPremiumStats(chatId, Integer.parseInt(data.split(":")[1]));
+            }
+            return;
+        }
+        if (chatId > 0) analytics.record(chatId, PremiumAnalytics.Event.ACTIVE);
         if (data.matches("stars:approve:[0-9]{1,18}")) {
             if (chatId <= 0 || !isAdmin(chatId) || !chatId.equals(update.getCallbackQuery().getFrom().getId())) return;
             Long target = stars.approve(chatId, Long.parseLong(data.split(":")[2]));
@@ -695,6 +726,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             }
             try {
                 telegramClient.execute(StarPayments.invoice(chatId, lang(chatId)));
+                analytics.record(chatId, PremiumAnalytics.Event.STARS);
             } catch (Exception ex) {
                 sendMessage(chatId, "⚠️ AutoCZ Premium · /paysupport");
                 throw ex;
@@ -715,6 +747,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             return;
         }
         if ("filter_premium".equals(data)) {
+            analytics.record(chatId, PremiumAnalytics.Event.OPEN);
             selection.handle(chatId, "/premium", lang(chatId), adminChatIds);
             return;
         }
@@ -735,11 +768,15 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             String language = lang(chatId);
             String history = priceHistory.display(chatId, carId, language);
             if (history == null) selection.handle(chatId, "/premium", language, adminChatIds);
-            else sendMessage(chatId, history);
+            else {
+                sendMessage(chatId, history);
+                analytics.record(chatId, PremiumAnalytics.Event.HISTORY);
+            }
             return;
         }
         if (chatId > 0 && ("premium:trial".equals(data) || "premium:pick".equals(data))) {
             selection.handle(chatId, data.equals("premium:trial") ? "/trial" : "/pick", lang(chatId), adminChatIds);
+            if (data.equals("premium:trial")) analytics.record(chatId, PremiumAnalytics.Event.ACTIVE);
             return;
         }
 
@@ -1507,6 +1544,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
     private void handleYearFromCallback(Long chatId, String value) {
         Integer yearFrom = Integer.parseInt(value);
         UserFilterEntity filter = filterWorkflowService.setYearFrom(chatId, yearFrom);
+        if (filter.getFilterSlot() > 1) analytics.record(chatId, PremiumAnalytics.Event.valueOf("FILTER" + filter.getFilterSlot()));
 
         if (isFilterEditFlow(chatId)) {
             finishEditField(chatId);
@@ -1774,6 +1812,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         try {
             Long carId = Long.parseLong(carIdValue);
             boolean added = favoriteCarService.addToFavorites(chatId, carId);
+            if (added) analytics.record(chatId, PremiumAnalytics.Event.FAVORITE);
 
             if (added) {
                 sendMessage(chatId, messages.get(lang(chatId), "favorites.added"));
@@ -3509,6 +3548,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 + "\n\nАдмін-команди:\n"
                 + "- /admin_picks — заявки на підбір авто\n"
                 + "- /admin_premium — статистика Premium\n"
+                + "- /admin_premium_stats — аналітика та опитування\n"
                 + "- /admin_payments — платежі Stars\n"
                 + "- /admin_bank — перевірити перекази (до 10)\n"
                 + "- /admin_premium ID дні — надати Premium (0 — скасувати)\n"

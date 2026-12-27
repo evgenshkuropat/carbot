@@ -42,7 +42,8 @@ class FavoritePriceAlertsTest {
                 return true;
             }
         };
-        var alerts = new FavoritePriceAlerts(db, delivery);
+        var alerts = new FavoritePriceAlerts(db, delivery,
+                org.mockito.Mockito.mock(com.yourapp.carbot.bot.PremiumAnalytics.class));
         var premium = new PremiumAccess(db, delivery);
         db.update("INSERT INTO premium_access(chat_id,premium_until) VALUES(1,?),(2,?)",
                 OffsetDateTime.now().plusDays(1), OffsetDateTime.now().minusDays(1));

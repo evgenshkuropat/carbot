@@ -43,7 +43,7 @@ public class CarSelection {
     static String menu(String lang) { return labels(lang).button(); }
 
     // Older Telegram reply keyboards can still send either of the former labels.
-    private static boolean opensPremium(String text) {
+    static boolean opensPremium(String text) {
         return PremiumAccess.BUTTON.equals(text) || PremiumAccess.MENU.equals(text)
                 || TEXT.stream().anyMatch(t -> t.button().equals(text));
     }

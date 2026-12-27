@@ -1,0 +1,139 @@
+package com.yourapp.carbot.bot;
+
+import java.time.*;
+import java.util.*;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+
+@Service
+public class PremiumAnalytics {
+    public enum Event { OPEN, BANK, STARS, ACTIVE, FAVORITE, HISTORY, DROP, FILTER2, FILTER3, FILTER4, FILTER5 }
+    private final JdbcTemplate db;
+
+    public PremiumAnalytics(JdbcTemplate db) { this.db = db; }
+
+    // Only the most recent occurrence per interval is needed for rolling unique-user counts.
+    public void record(long chat, Event event) {
+        if (chat <= 0) return;
+        try {
+            var now = OffsetDateTime.now(ZoneOffset.UTC);
+            long bucket = now.toLocalDate().toEpochDay();
+            if (event != Event.OPEN && event != Event.BANK && event != Event.STARS) {
+                var starts = db.queryForList("""
+                        SELECT trial_started_at FROM premium_access WHERE chat_id=? AND trial_started_at>?
+                        AND trial_started_at<=? AND premium_until>?
+                        """, OffsetDateTime.class, chat, now.minusDays(7), now, now);
+                if (starts.isEmpty()) return;
+                bucket = Duration.between(starts.get(0), now).toDays() + 1;
+            }
+            if (db.update("UPDATE premium_events SET occurred_at=? WHERE chat_id=? AND kind=? AND bucket=?",
+                    now, chat, event.name(), bucket) == 0) {
+                db.update("INSERT INTO premium_events(chat_id,kind,bucket,occurred_at) VALUES(?,?,?,?)",
+                        chat, event.name(), bucket, now);
+            }
+        } catch (DuplicateKeyException ignored) {
+            // Another instance recorded this user in the same interval.
+        } catch (RuntimeException error) {
+            LoggerFactory.getLogger(getClass()).warn("Cannot record Premium event {}", event, error);
+        }
+    }
+
+    private record Payment(long chat, OffsetDateTime at, boolean stars) {}
+
+    String report(int days) {
+        var now = OffsetDateTime.now(ZoneOffset.UTC);
+        var since = days == 0 ? OffsetDateTime.parse("1970-01-01T00:00Z") : now.minusDays(days);
+        var tracking = db.queryForObject("SELECT started_at FROM premium_measurement WHERE id=1", OffsetDateTime.class);
+        Map<Long, OffsetDateTime> trials = new HashMap<>();
+        db.query("SELECT chat_id,trial_started_at FROM premium_access WHERE trial_started_at>=?",
+                r -> { trials.put(r.getLong(1), r.getObject(2, OffsetDateTime.class)); }, since.minusDays(7));
+        var payments = db.query("""
+                SELECT chat_id, reviewed_at, 0 FROM premium_bank_requests WHERE status='APPROVED' AND reviewed_at>=?
+                UNION ALL SELECT chat_id, COALESCE(reviewed_at,paid_at), 1 FROM premium_star_payments
+                WHERE granted_until IS NOT NULL AND refunded_at IS NULL AND COALESCE(reviewed_at,paid_at)>=?
+                """, (r,i) -> new Payment(r.getLong(1), r.getObject(2, OffsetDateTime.class), r.getInt(3)==1),
+                since.minusDays(7), since.minusDays(7));
+        Set<Long> buyers = new HashSet<>();
+        int bank = 0, stars = 0;
+        for (var payment : payments) {
+            var start = trials.get(payment.chat());
+            if (start != null && !payment.at().isBefore(start)) buyers.add(payment.chat());
+            if (!payment.at().isBefore(since)) {
+                if (payment.stars()) stars++; else bank++;
+            }
+        }
+        int started = 0, completed = 0, converted = 0;
+        for (var entry : trials.entrySet()) {
+            if (!entry.getValue().isBefore(since)) started++;
+            if (!entry.getValue().plusDays(7).isAfter(now)) {
+                completed++;
+                if (buyers.contains(entry.getKey())) converted++;
+            }
+        }
+        Map<Event,Set<Long>> users = new EnumMap<>(Event.class);
+        for (Event e : Event.values()) users.put(e, new HashSet<>());
+        Map<Long,Set<Event>> slots = new HashMap<>();
+        int[] active = new int[7];
+        db.query("SELECT chat_id,kind,bucket FROM premium_events WHERE occurred_at>=?", r -> {
+            long chat = r.getLong(1);
+            Event e = Event.valueOf(r.getString(2));
+            if (e != Event.OPEN && e != Event.STARS && e != Event.BANK
+                    && (!trials.containsKey(chat) || trials.get(chat).isBefore(since))) return;
+            users.get(e).add(chat);
+            if (e == Event.ACTIVE) active[r.getInt(3)-1]++;
+            if (e.name().startsWith("FILTER")) slots.computeIfAbsent(chat, k -> new HashSet<>()).add(e);
+        }, since);
+        Map<Long,Integer> requests = new HashMap<>();
+        Set<Long> answered = new HashSet<>();
+        db.query("SELECT chat_id,created_at,answered_at FROM car_selection_requests WHERE created_at>=?", r -> {
+            long chat = r.getLong(1);
+            var start = trials.get(chat);
+            var created = r.getObject(2, OffsetDateTime.class);
+            if (start == null || start.isBefore(since) || created.isBefore(start) || !created.isBefore(start.plusDays(7))) return;
+            requests.merge(chat, 1, Integer::sum);
+            if (r.getObject(3) != null) answered.add(chat);
+        }, since);
+        StringJoiner activity = new StringJoiner(" · ");
+        for (int i=0; i<7; i++) {
+            var cutoff = now.minusDays(i);
+            long eligible = trials.values().stream().filter(t -> !t.isBefore(since) && !t.isAfter(cutoff)).count();
+            activity.add("Д" + (i+1) + " " + active[i] + "/" + eligible);
+        }
+        return "💎 Premium · " + (days == 0 ? "всё время" : days + " дней")
+                + "\nСбор событий с " + tracking.toLocalDate() + " UTC"
+                + "\n\nЗа период · пользователей\nОткрыли Premium — " + users.get(Event.OPEN).size()
+                + "\nНачали пробу — " + started + "\nЗавершили 7 дней — " + completed
+                + "\nИз завершивших уже оплатили — " + converted
+                + (completed == 0 ? "" : String.format(Locale.ROOT, " (%.1f%%)", converted*100.0/completed))
+                + "\nВыбрали банк / Stars — " + users.get(Event.BANK).size() + " / " + users.get(Event.STARS).size()
+                + "\nПодтверждённые платежи банк / Stars — " + bank + " / " + stars
+                + "\n\nНачали пробу за период · действия за первые 7 дней"
+                + "\nУникальные пользователи по функциям"
+                + "\nНастроили 2+ / 3+ / 5 фильтров — " + slots.size() + " / "
+                + slots.values().stream().filter(s -> s.size()>=2).count() + " / "
+                + slots.values().stream().filter(s -> s.size()==4).count()
+                + "\nДобавили в избранное — " + users.get(Event.FAVORITE).size()
+                + "\nОткрыли историю цен — " + users.get(Event.HISTORY).size()
+                + "\nПолучили уведомление о снижении — " + users.get(Event.DROP).size()
+                + "\nПодбор · запросили / получили / повторили — " + requests.size() + " / " + answered.size()
+                + " / " + requests.values().stream().filter(n -> n>1).count()
+                + "\nАктивны / дошли до дня\n" + activity
+                + "\n\nОпросы, отправленные за период"
+                + surveyResults("benefit", "Что понравилось", since)
+                + surveyResults("reason", "Почему не продлили", since);
+    }
+
+    private String surveyResults(String question, String title, OffsetDateTime since) {
+        int[] votes = new int[5];
+        var answers = db.queryForList("SELECT answer FROM premium_surveys WHERE question=? AND sent_at>=?",
+                Integer.class, question, since);
+        for (var vote : answers) if (vote != null) votes[vote]++;
+        var result = new StringBuilder("\n\n").append(title).append(" · ответили ")
+                .append(Arrays.stream(votes).sum()).append("/").append(answers.size());
+        var labels = TrialSurvey.options(question, "ru");
+        for (int i=0; i<votes.length; i++) result.append("\n").append(labels[i]).append(" — ").append(votes[i]);
+        return result.toString();
+    }
+}
