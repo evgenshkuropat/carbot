@@ -15,7 +15,7 @@ import java.util.List;
 @Component
 public class PremiumAccess {
     static final String MENU = "💎 AutoCZ Premium";
-    static final String BUTTON = "Premium";
+    static final String BUTTON = "💎 Premium";
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm z")
             .withZone(ZoneId.of("Europe/Prague"));
     private final JdbcTemplate db;
@@ -26,17 +26,47 @@ public class PremiumAccess {
         this.telegram = telegram;
     }
 
-    private record Copy(String description, String trial, String until, String start, String expired, String free) {}
+    private record Copy(String period, String benefits, String trial, String until, String start,
+                        String expired, String payment) {}
+
     private static Copy copy(String lang) {
         return switch (lang) {
-            case "ru" -> new Copy("Помощь с подбором авто под ваш бюджет",
-                    "Пробный доступ", "Действует до ", "🎁 Попробовать бесплатно на 7 дней", "Доступ истёк. Продлите доступ кнопкой ниже.", "Бесплатный тариф");
-            case "uk" -> new Copy("Допомога з підбором авто під ваш бюджет",
-                    "Пробний доступ", "Діє до ", "🎁 Спробувати безкоштовно на 7 днів", "Доступ завершено. Продовжте доступ кнопкою нижче.", "Безкоштовний тариф");
-            case "cs" -> new Copy("Pomoc s výběrem auta podle vašeho rozpočtu",
-                    "Zkušební přístup", "Platí do ", "🎁 Vyzkoušet na 7 dní zdarma", "Přístup skončil. Prodloužit můžete tlačítkem níže.", "Bezplatný tarif");
-            default -> new Copy("Help finding a car within your budget",
-                    "Trial", "Valid until ", "🎁 Try free for 7 days", "Access ended. Use the button below to renew.", "Free plan");
+            case "ru" -> new Copy("30 дней", """
+                    💎 Экономьте время и деньги при поиске авто
+
+                    ✅ До 5 поисков одновременно вместо одного — для разных марок, городов и бюджетов.
+                    📉 История цен в избранном — смотрите, как менялась цена авто.
+                    🔔 Уведомления о скидках — сообщим, когда продавец снизит цену.
+                    🚗 Помощь с подбором авто под ваш бюджет и пожелания.""",
+                    "Пробный доступ", "Действует до ", "🎁 Попробовать бесплатно на 7 дней", "Срок доступа истёк.",
+                    "После проверки оплаты добавим 30 дней Premium. Без автопродления.");
+            case "uk" -> new Copy("30 днів", """
+                    💎 Заощаджуйте час і гроші на пошуку авто
+
+                    ✅ До 5 пошуків одночасно замість одного — для різних марок, міст і бюджетів.
+                    📉 Історія цін в обраному — переглядайте, як змінювалася ціна авто.
+                    🔔 Сповіщення про знижки — повідомимо, коли продавець знизить ціну.
+                    🚗 Допомога з підбором авто за вашим бюджетом і побажаннями.""",
+                    "Пробний доступ", "Діє до ", "🎁 Спробувати безкоштовно на 7 днів", "Термін доступу минув.",
+                    "Після перевірки оплати додамо 30 днів Premium. Без автопродовження.");
+            case "cs" -> new Copy("30 dní", """
+                    💎 Ušetřete čas i peníze při hledání auta
+
+                    ✅ Až 5 hledání najednou místo jednoho — pro různé značky, města a rozpočty.
+                    📉 Historie cen — zjistěte, jak se měnily ceny oblíbených aut.
+                    🔔 Upozornění na zlevnění — dáme vám vědět, když prodejce sníží cenu.
+                    🚗 Pomůžeme vám vybrat auto podle vašich potřeb a rozpočtu.""",
+                    "Zkušební přístup", "Platí do ", "🎁 Vyzkoušet na 7 dní zdarma", "Přístup skončil.",
+                    "Po ověření platby přidáme 30 dní Premium. Bez automatického prodloužení.");
+            default -> new Copy("30 days", """
+                    💎 Save time and money on your car search
+
+                    ✅ Run up to 5 searches at once instead of one, each with its own brand, city and budget.
+                    📉 Price history — see how prices have changed for your favorites.
+                    🔔 Price drop alerts — get notified when a seller lowers the price.
+                    🚗 Get help finding a car that fits your needs and budget.""",
+                    "Trial", "Valid until ", "🎁 Try free for 7 days", "Your access has expired.",
+                    "We’ll add 30 days of Premium after payment verification. No automatic renewal.");
         };
     }
 
@@ -74,10 +104,10 @@ public class PremiumAccess {
         String status;
         InlineKeyboardMarkup keyboard = null;
         if (access == null) {
-            status = c.free();
+            status = "";
             keyboard = button(c.start(), "premium:trial");
         } else if (access.until() != null && access.until().isAfter(now)) {
-            status = (access.trial() ? c.trial() : "Premium") + "\n" + c.until() + DATE.format(access.until());
+            status = (access.trial() ? c.trial() : "Premium") + " · " + c.until() + DATE.format(access.until()) + " · /filters";
             keyboard = button(CarSelection.menu(lang), "premium:pick");
         } else {
             status = c.expired();
@@ -87,20 +117,11 @@ public class PremiumAccess {
         rows.addAll(button(StarPayments.offer(lang), "premium:stars").getKeyboard());
         if (bankEnabled) rows.addAll(button(BankPayments.copy(lang).offer(), "bank:open").getKeyboard());
         keyboard = InlineKeyboardMarkup.builder().keyboard(rows).build();
-        String tracking = switch (lang) {
-            case "ru" -> "История цен в избранном\n🔔 Уведомления о снижении цены";
-            case "uk" -> "Історія цін в обраному\n🔔 Сповіщення про зниження ціни";
-            case "cs" -> "Historie cen u oblíbených aut\n🔔 Upozornění na pokles ceny";
-            default -> "Price history for your favorites\n🔔 Price drop alerts";
-        };
-        String filters = switch (lang) {
-            case "ru" -> "Бесплатно — 1 фильтр поиска\n\n💎 С Premium\n📋 До 5 независимых фильтров";
-            case "uk" -> "Безкоштовно — 1 фільтр пошуку\n\n💎 З Premium\n📋 До 5 незалежних фільтрів";
-            case "cs" -> "Zdarma — 1 filtr vyhledávání\n\n💎 S Premium\n📋 Až 5 nezávislých filtrů";
-            default -> "Free — 1 search filter\n\n💎 With Premium\n📋 Up to 5 independent filters";
-        };
-        telegram.sendText(chat, MENU + "\n" + status + "\n\n" + filters + " /filters\n🚗 " + c.description()
-                + "\n📉 " + tracking + "\n\n" + StarPayments.terms(lang) + "\n/paysupport · ID " + chat, keyboard);
+        String price = (bankEnabled ? "99 Kč / " : "") + StarPayments.PRICE + " ⭐";
+        String heading = "⭐ PREMIUM — " + price + " · " + c.period();
+        telegram.sendText(chat, heading + "\n\n" + c.benefits()
+                + (status.isEmpty() ? "" : "\n\n" + status)
+                + "\n\n" + c.payment() + "\n/paysupport", keyboard);
     }
 
     private void startTracking(long chat) {

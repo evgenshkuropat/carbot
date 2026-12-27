@@ -22,11 +22,13 @@ class PremiumAccessTest {
                     factory.mainMenuKeyboard(lang);
             var labels = menu.getKeyboard().stream().flatMap(java.util.Collection::stream)
                     .map(button -> button.getText()).toList();
-            assertEquals(1, java.util.Collections.frequency(labels, "Premium"));
+            assertEquals(1, java.util.Collections.frequency(labels, "💎 Premium"));
+            assertFalse(labels.contains("Premium"));
             assertFalse(labels.contains(CarSelection.menu(lang)));
             assertFalse(labels.contains(PremiumAccess.MENU));
         }
         assertTrue(CarSelection.handles("Premium"));
+        assertTrue(CarSelection.handles("💎 Premium"));
     }
 
     @Test
@@ -59,6 +61,12 @@ class PremiumAccessTest {
         bot.handle(2, PremiumAccess.MENU, "ru", staff);
         assertFalse(telegram.hasSelection);
         assertFalse(premium.activeForUpdate(2));
+        bot.handle(2, "💎 Premium", "uk", staff);
+        assertTrue(telegram.last.startsWith("⭐ PREMIUM — 350 ⭐ · 30 днів"));
+        assertTrue(telegram.last.contains("До 5 пошуків"));
+        assertFalse(telegram.last.contains("99 Kč"));
+        premium.show(2, "uk", false, true);
+        assertTrue(telegram.last.startsWith("⭐ PREMIUM — 99 Kč / 350 ⭐ · 30 днів"));
         bot.handle(2, "/trial", "ru", staff);
         assertTrue(telegram.last.contains("Пробный доступ"));
         bot.handle(2, "Premium", "ru", staff);
