@@ -22,7 +22,7 @@ public class TrialSurvey {
         this.telegram = telegram;
     }
 
-    private record Recipient(long chat, String lang) {}
+    private record Recipient(long chat, String lang, OffsetDateTime until) {}
 
     @Scheduled(initialDelay = 60000, fixedDelay = 900000)
     public void run() {
@@ -34,7 +34,7 @@ public class TrialSurvey {
     private void sendDue(String question, OffsetDateTime now, int day) {
         var retry = now.minusHours(1);
         var recipients = db.query("""
-                SELECT p.chat_id, COALESCE(NULLIF(f.language_code,''),'cs')
+                SELECT p.chat_id, COALESCE(NULLIF(f.language_code,''),'cs'),p.premium_until
                 FROM premium_access p JOIN telegram_subscribers s ON s.chat_id=p.chat_id
                 LEFT JOIN user_filters f ON f.chat_id=p.chat_id AND f.filter_slot=1
                 LEFT JOIN premium_surveys q ON q.chat_id=p.chat_id AND q.question=?
@@ -46,7 +46,7 @@ public class TrialSurvey {
                   AND NOT EXISTS (SELECT 1 FROM premium_star_payments x WHERE x.chat_id=p.chat_id
                                   AND x.granted_until IS NULL AND x.refunded_at IS NULL)
                 ORDER BY p.trial_started_at LIMIT 50
-                """, (r,i) -> new Recipient(r.getLong(1),r.getString(2)), question, now.minusDays(day+1),
+                """, (r,i) -> new Recipient(r.getLong(1),r.getString(2),r.getObject(3,OffsetDateTime.class)), question, now.minusDays(day+1),
                 now.minusDays(day), question, now, question, now, retry);
         for (var user : recipients) {
             try {
@@ -56,7 +56,15 @@ public class TrialSurvey {
                 for (int i=0; i<choices.length; i++) {
                     rows.addAll(PremiumAccess.button(choices[i], "survey:" + question + ":" + i).getKeyboard());
                 }
-                if (telegram.sendText(user.chat(), prompt(question, user.lang()),
+                rows.add(BotActions.row(PremiumAccess.BUTTON, "filter_premium"));
+                String text = prompt(question, user.lang());
+                if (question.equals("benefit")) {
+                    text += "\n\n📅 " + BotActions.label(user.lang(), "Доступ до ", "Доступ до ", "Přístup do ", "Access until ")
+                            + PremiumAccess.DATE.format(user.until()) + "\n" + BotActions.label(user.lang(),
+                            "Без автопродления. Затем останется фильтр №1.", "Без автопродовження. Далі діятиме фільтр №1.",
+                            "Bez automatického prodloužení. Poté zůstane filtr č. 1.", "No automatic renewal. Only filter #1 stays active afterwards.");
+                }
+                if (telegram.sendText(user.chat(), text,
                         InlineKeyboardMarkup.builder().keyboard(rows).build())) {
                     db.update("UPDATE premium_surveys SET sent_at=? WHERE chat_id=? AND question=?", now, user.chat(), question);
                 }
@@ -98,11 +106,11 @@ public class TrialSurvey {
     private static String prompt(String question, String lang) {
         boolean benefit = question.equals("benefit");
         return "💎 " + switch (lang) {
-            case "ru" -> benefit ? "Сегодня последний день пробного Premium. Что было полезнее всего?"
+            case "ru" -> benefit ? "Идёт последний день пробного периода. Что было полезнее всего?"
                     : "Пробный Premium завершён. Почему вы решили не продлевать доступ?";
-            case "uk" -> benefit ? "Сьогодні останній день пробного Premium. Що було найкориснішим?"
+            case "uk" -> benefit ? "Триває останній день пробного періоду. Що було найкориснішим?"
                     : "Пробний Premium завершено. Чому ви вирішили не продовжувати доступ?";
-            case "cs" -> benefit ? "Dnes končí zkušební Premium. Co vám nejvíc pomohlo?"
+            case "cs" -> benefit ? "Zkušební doba brzy skončí. Co vám nejvíc pomohlo?"
                     : "Zkušební Premium skončilo. Proč jste si přístup neprodloužili?";
             default -> benefit ? "Your Premium trial ends soon. What helped you most?"
                     : "Your Premium trial has ended. Why did you decide not to renew?";

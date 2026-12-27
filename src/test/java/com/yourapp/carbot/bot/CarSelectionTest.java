@@ -34,6 +34,13 @@ class CarSelectionTest {
         db.execute("CREATE TABLE cars(id BIGINT PRIMARY KEY, price_value INTEGER)");
         db.execute("CREATE TABLE favorite_cars(chat_id BIGINT, car_id BIGINT)");
         new ResourceDatabasePopulator(new ClassPathResource("db/migration/V4__favorite_price_tracking.sql")).execute(ds);
+        db.execute("""
+                CREATE TABLE user_filters(chat_id bigint, filter_slot int, language_code varchar(8),
+                    filter_ready boolean default true, brand varchar, model_query varchar, car_type varchar, location varchar,
+                    fuel_type varchar, transmission varchar, max_price int, max_mileage int, year_from int)
+                """);
+        for (String file : java.util.List.of("V7__premium_stars","V8__premium_bank_requests","V9__star_payment_review"))
+            new ResourceDatabasePopulator(new ClassPathResource("db/migration/" + file + ".sql")).execute(ds);
         var bot = new CarSelection(db, telegram, new PremiumAccess(db, telegram));
         var admins = Set.of(99L);
         String count = "select count(*) from car_selection_requests";

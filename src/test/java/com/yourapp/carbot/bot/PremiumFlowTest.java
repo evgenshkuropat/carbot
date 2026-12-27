@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class PremiumFlowTest {
+    private final UserFilterEntity profile = new UserFilterEntity();
     private final UserStateService states = mock(UserStateService.class);
     private final UserListingService listings = new UserListingService(null);
     private final Map<Long, List<String>> buttons = new HashMap<>();
@@ -42,8 +43,12 @@ class PremiumFlowTest {
         db = new JdbcTemplate(ds);
         db.execute("CREATE TABLE telegram_subscribers(chat_id bigint primary key, notifications_paused boolean default false)");
         db.execute("INSERT INTO telegram_subscribers(chat_id) VALUES (42),(43)");
-        db.execute("CREATE TABLE user_filters(chat_id bigint, filter_slot int, language_code varchar(8))");
-        db.execute("INSERT INTO user_filters VALUES (42,1,'ru'),(43,1,'uk')");
+        db.execute("""
+                CREATE TABLE user_filters(chat_id bigint, filter_slot int, language_code varchar(8),
+                    filter_ready boolean default true, brand varchar, model_query varchar, car_type varchar, location varchar,
+                    fuel_type varchar, transmission varchar, max_price int, max_mileage int, year_from int)
+                """);
+        db.execute("INSERT INTO user_filters(chat_id,filter_slot,language_code) VALUES (42,1,'ru'),(43,1,'uk')");
         db.execute("CREATE TABLE cars(id bigint primary key, price_value int)");
         db.execute("CREATE TABLE favorite_cars(chat_id bigint, car_id bigint, tracked_price int)");
         for (String file : List.of("V2__premium_car_selection", "V3__premium_access", "V7__premium_stars",
@@ -64,7 +69,7 @@ class PremiumFlowTest {
         };
         survey = new TrialSurvey(db, delivery);
         var filters = mock(UserFilterService.class);
-        var profile = new UserFilterEntity();
+
         profile.setLanguageCode("ru");
         var ukrainian = new UserFilterEntity();
         ukrainian.setLanguageCode("uk");
@@ -261,7 +266,7 @@ class PremiumFlowTest {
 
     @Test void ukrainianMenuAndExternalPaymentLinks() {
         click(43, "filter_premium");
-        assertEquals(List.of("Спробувати 7 днів безкоштовно", "Оплатити одразу весь період", "💬 Допомога з оплатою"),
+        assertEquals(List.of("🎁 Спробувати 7 днів безкоштовно", "💳 Оплатити одразу весь період", "💬 Допомога з оплатою"),
                 keyboards.get(43L).getKeyboard().stream().map(row -> row.get(0).getText()).toList());
         for (String code : List.of("privat", "paypal", "revolut")) {
             click(43, "premium:pay");
@@ -275,9 +280,102 @@ class PremiumFlowTest {
         assertEquals(List.of("premium:stars", "filter_premium"), buttons.get(43L));
     }
 
+    private String guideButton(String name) {
+        return buttons.get(42L).stream().filter(data -> data.endsWith(":" + name)).findFirst().orElseThrow();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "ru,Мой Premium,Для чего,Пропустить,Хочу продать старый автомобиль и купить универсал",
+            "uk,Мій Premium,Для чого,Пропустити,Хочу продати старе авто й купити універсал",
+            "cs,Moje Premium,K čemu,Přeskočit,Chci prodat staré auto a koupit kombi",
+            "en,My Premium,How will,Skip,I need a family car"
+    })
+    void guidedJourneyInEachLanguage(String language, String heading, String question, String skipLabel, String answer) {
+        profile.setLanguageCode(language);
+        sendMessage(42, "💎 Premium");
+        assertTrue(messages.get(42L).contains("99 Kč"));
+        click(42, "premium:trial");
+        assertTrue(messages.get(42L).contains(heading));
+        click(42, "premium:pick");
+        click(42, "premium:guided");
+        assertTrue(messages.get(42L).contains(question));
+        assertTrue(keyboards.get(42L).getKeyboard().get(0).get(0).getText().contains(skipLabel));
+        sendMessage(42, answer);
+        for (int i=1;i<7;i++) click(42, guideButton("skip"));
+        assertTrue(messages.get(42L).contains(answer));
+        click(42, guideButton("send"));
+        assertTrue(messages.get(99L).contains(answer));
+        assertEquals(language,db.queryForObject("SELECT language_code FROM car_selection_requests",String.class));
+    }
+
+    @Test void guidedSelectionSkipsEditsAndSubmitsOnce() {
+        click(42, "premium:trial");
+        click(42, "premium:pick");
+        assertTrue(buttons.get(42L).containsAll(List.of("premium:free","premium:guided")));
+        click(42, "premium:guided");
+        String skip = guideButton("skip");
+        click(42, skip);
+        click(42, skip);
+        assertTrue(messages.get(42L).contains("2/7"));
+        sendMessage(42, "200000");
+        click(42, guideButton("back"));
+        sendMessage(42, "300000");
+        click(42, guideButton("review"));
+        assertFalse(messages.get(42L).contains("200000"));
+        assertFalse(messages.containsKey(99L));
+        String submit = guideButton("send");
+        click(42, submit);
+        click(42, submit);
+        assertTrue(messages.get(99L).contains("300000"));
+        assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM car_selection_requests", Integer.class));
+        click(42, "filter_premium");
+        assertTrue(messages.get(42L).contains("в очереди"));
+        assertFalse(buttons.get(42L).contains("premium:pick"));
+        sendMessage(99, "/admin_reply 1 Test");
+        click(42, "filter_premium");
+        assertTrue(messages.get(42L).contains("ответ отправлен"));
+        assertTrue(buttons.get(42L).contains("premium:pick"));
+    }
+
+    @Test void guideDoesNotSubmitEmptyCancelledOrExpiredRequests() {
+        click(42, "premium:trial");
+        click(42, "premium:guided");
+        for (int i=0;i<7;i++) click(42, guideButton("skip"));
+        assertFalse(buttons.get(42L).stream().anyMatch(x -> x.endsWith(":send")));
+        click(42, guideButton("cancel"));
+        assertTrue(buttons.get(42L).contains("premium:pick"));
+        click(42, "premium:guided");
+        sendMessage(42, "Kombi");
+        click(42, guideButton("review"));
+        db.update("UPDATE premium_access SET premium_until=? WHERE chat_id=42",OffsetDateTime.now().minusHours(1));
+        click(42, guideButton("send"));
+        assertFalse(buttons.get(42L).contains("premium:trial"));
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM car_selection_requests", Integer.class));
+    }
+
+    @Test void dashboardCountsOnlyReadyConfiguredFiltersAndOwnFavorites() {
+        db.update("INSERT INTO user_filters(chat_id,filter_slot,brand,filter_ready) VALUES (42,2,'BMW',TRUE),(42,3,'KIA',FALSE),(43,2,'FORD',TRUE)");
+        db.update("INSERT INTO favorite_cars(chat_id,car_id) VALUES(42,1),(43,2)");
+        click(42, "premium:trial");
+        assertTrue(messages.get(42L).contains("Мой Premium"));
+        assertTrue(messages.get(42L).contains("1/5"));
+        assertTrue(messages.get(42L).contains("избранном · 1"));
+        assertTrue(buttons.get(42L).contains("nav:favorites"));
+        db.update("INSERT INTO premium_bank_requests(chat_id,status) VALUES(42,'PENDING')");
+        click(42, "filter_premium");
+        assertTrue(messages.get(42L).contains("на проверке"));
+        assertFalse(buttons.get(42L).contains("premium:pay"));
+        db.update("UPDATE premium_bank_requests SET status='REJECTED'");
+        click(42, "filter_premium");
+        assertTrue(messages.get(42L).contains("не подтверждён"));
+        assertTrue(buttons.get(42L).contains("premium:pay"));
+    }
+
     @Test void trialSelectionAcceptsFreeTextWithoutBudgetOrMake() {
         click(42, "premium:trial");
         click(42, "premium:pick");
+        click(42, "premium:free");
         assertTrue(messages.get(42L).contains("именно для вас"));
         String wishes = "Езжу по городу.\nНужно место для коляски.";
         sendMessage(42, wishes);
@@ -323,6 +421,7 @@ class PremiumFlowTest {
     @Test void pickQueueAndReplyAreAccessibleByButton() {
         click(42, "premium:trial");
         click(42, "premium:pick");
+        click(42, "premium:free");
         sendMessage(42, "Kombi");
         click(99, "nav:admin_picks");
         click(99, buttons.get(99L).get(0));
@@ -381,6 +480,7 @@ class PremiumFlowTest {
         assertTrue(buttons.get(43L).contains("filter_slots"));
         assertFalse(messages.get(43L).contains("/filters"));
         click(43, "premium:pick");
+        click(43, "premium:free");
         assertFalse(messages.get(43L).contains("/cancel"));
         var cancel = keyboards.get(43L).getKeyboard().get(0).get(0);
         assertEquals("❌ Скасувати", cancel.getText());
@@ -394,9 +494,11 @@ class PremiumFlowTest {
         assertTrue(keyboards.get(42L).getKeyboard().stream().flatMap(row -> row.stream())
                 .anyMatch(b -> "premium:pick".equals(b.getCallbackData()) && b.getText().startsWith("🚗")));
         click(42, "premium:pick");
+        click(42, "premium:free");
         sendMessage(42, "/cancel");
         assertTrue(buttons.get(42L).contains("premium:pick"));
         click(42, "premium:pick");
+        click(42, "premium:free");
         sendMessage(42, "300000");
         assertEquals("300000", db.queryForObject("SELECT wishes FROM car_selection_requests WHERE chat_id=42", String.class));
         assertTrue(messages.get(99L).contains("300000"));
@@ -446,6 +548,7 @@ class PremiumFlowTest {
         click(42, "filter_premium");
         assertTrue(buttons.get(42L).contains("premium:pick"));
         click(42, "premium:pick");
+        click(42, "premium:free");
         assertTrue(messages.get(42L).contains("одним сообщением"));
     }
 
@@ -468,9 +571,18 @@ class PremiumFlowTest {
         String approve = buttons.get(99L).get(0);
         click(42, approve);
         assertEquals(trial, until());
+        click(42, "filter_premium");
+        assertTrue(messages.get(42L).contains("350 ⭐ · оплата на проверке"));
+        assertFalse(buttons.get(42L).contains("premium:pay"));
         click(99, approve);
         click(99, approve);
         assertEquals(trial.plusDays(30), until());
+        click(42, "filter_premium");
+        assertTrue(messages.get(42L).contains("оплата подтверждена"));
+        assertTrue(messages.get(42L).contains("Premium активен"));
+        db.update("UPDATE premium_star_payments SET refunded_at=CURRENT_TIMESTAMP");
+        click(42, "filter_premium");
+        assertTrue(messages.get(42L).contains("возврат"));
         db.update("UPDATE premium_access SET premium_until=TIMESTAMP '2020-01-01 00:00:00'");
         click(42, "premium:trial");
         assertFalse(buttons.get(42L).contains("premium:pick"));

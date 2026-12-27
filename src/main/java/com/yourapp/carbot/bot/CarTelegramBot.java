@@ -889,6 +889,12 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         Long chatId = update.getCallbackQuery().getMessage().getChatId();
         if ((data.startsWith("nav:") || data.startsWith("listing:")) &&
                 (chatId <= 0 || !chatId.equals(update.getCallbackQuery().getFrom().getId()))) return;
+        if (data.startsWith("guide:")) {
+            answerCallback(update.getCallbackQuery().getId());
+            if (chatId > 0 && chatId.equals(update.getCallbackQuery().getFrom().getId()))
+                selection.guideAction(chatId, data, lang(chatId), adminChatIds);
+            return;
+        }
         if (!data.startsWith("nav:confirm:")) prompts.remove(chatId);
         selection.cancelInput(chatId);
         if (!data.startsWith("survey:")) log.info("BOT CALLBACK chatId={} data={}", chatId, data);
@@ -1007,8 +1013,15 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             }
             return;
         }
-        if (chatId > 0 && ("premium:trial".equals(data) || "premium:pick".equals(data))) {
-            selection.handle(chatId, data.equals("premium:trial") ? "/trial" : "/pick", lang(chatId), adminChatIds);
+        if (chatId > 0 && data.matches("premium:(trial|pick|free|guided)")) {
+            if (!chatId.equals(update.getCallbackQuery().getFrom().getId())) return;
+            String action = switch (data) {
+                case "premium:trial" -> "/trial";
+                case "premium:guided" -> "/pick_guided";
+                case "premium:free" -> "/pick";
+                default -> "/pick_menu";
+            };
+            selection.handle(chatId, action, lang(chatId), adminChatIds);
             if (data.equals("premium:trial")) analytics.record(chatId, PremiumAnalytics.Event.ACTIVE);
             return;
         }
@@ -2531,17 +2544,11 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
     }
 
     private boolean isSellMenuText(String text) {
-        return containsIgnoreCase(text, "продать")
-                || containsIgnoreCase(text, "продати")
-                || containsIgnoreCase(text, "prodat")
-                || containsIgnoreCase(text, "sell car");
+        return text.replaceFirst("^🚗\\s*", "").matches("(?iu)продать(?: авто)?|продати(?: авто)?|prodat(?: auto)?|sell car");
     }
 
     private boolean isMyCarsMenuText(String text) {
-        return containsIgnoreCase(text, "мои авто")
-                || containsIgnoreCase(text, "мої авто")
-                || containsIgnoreCase(text, "moje auta")
-                || containsIgnoreCase(text, "my cars");
+        return text.replaceFirst("^📦\\s*", "").matches("(?iu)мои авто|мої авто|moje auta|my cars");
     }
 
     private boolean isSellStartCallback(String data) {
@@ -2554,10 +2561,6 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         return "sell_mycars".equals(data)
                 || "mycars".equals(data)
                 || "/mycars".equals(data);
-    }
-
-    private boolean containsIgnoreCase(String source, String value) {
-        return source != null && value != null && source.toLowerCase().contains(value.toLowerCase());
     }
 
     private String sellPrompt(Long chatId, String field) {

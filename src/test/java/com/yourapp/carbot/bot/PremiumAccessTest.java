@@ -55,6 +55,13 @@ class PremiumAccessTest {
             }
         };
         var premium = new PremiumAccess(db, telegram);
+        db.execute("""
+                CREATE TABLE user_filters(chat_id bigint, filter_slot int, language_code varchar(8),
+                    filter_ready boolean default true, brand varchar, model_query varchar, car_type varchar, location varchar,
+                    fuel_type varchar, transmission varchar, max_price int, max_mileage int, year_from int)
+                """);
+        for (String file : java.util.List.of("V7__premium_stars","V8__premium_bank_requests","V9__star_payment_review"))
+            new ResourceDatabasePopulator(new ClassPathResource("db/migration/" + file + ".sql")).execute(ds);
         var bot = new CarSelection(db, telegram, premium);
         var staff = Set.of(99L);
         assertTrue(premium.activeForUpdate(1));
@@ -62,11 +69,11 @@ class PremiumAccessTest {
         assertFalse(telegram.hasSelection);
         assertFalse(premium.activeForUpdate(2));
         bot.handle(2, "💎 Premium", "uk", staff);
-        assertTrue(telegram.last.startsWith("⭐ PREMIUM — 350 ⭐ · 30 днів"));
+        assertTrue(telegram.last.contains("350 ⭐ · 30 днів"));
         assertTrue(telegram.last.contains("До 5 пошуків"));
         assertFalse(telegram.last.contains("99 Kč"));
         premium.show(2, "uk", false, true);
-        assertTrue(telegram.last.startsWith("⭐ PREMIUM — 99 Kč / 350 ⭐ · 30 днів"));
+        assertTrue(telegram.last.contains("99 Kč або 350 ⭐ · 30 днів"));
         bot.handle(2, "/trial", "ru", staff);
         assertTrue(telegram.last.contains("Пробный доступ"));
         bot.handle(2, "Premium", "ru", staff);

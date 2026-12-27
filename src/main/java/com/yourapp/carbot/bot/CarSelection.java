@@ -8,22 +8,62 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
+import static com.yourapp.carbot.bot.BotActions.label;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import java.util.Set;
 
 @Component
 public class CarSelection {
-    private final ConcurrentHashMap<Long, Instant> waiting = new ConcurrentHashMap<>();
+    private record Input(Instant deadline, SelectionGuide guide) {}
+    private final ConcurrentHashMap<Long, Input> waiting = new ConcurrentHashMap<>();
+
+    private void waitFor(long chat, SelectionGuide guide) {
+        Instant now = Instant.now();
+        waiting.values().removeIf(input -> !input.deadline().isAfter(now));
+        waiting.put(chat, new Input(now.plusSeconds(1800), guide));
+    }
 
     public boolean cancelInput(long chat) {
-        Instant deadline = waiting.remove(chat);
-        return deadline != null && deadline.isAfter(Instant.now());
+        return waiting.remove(chat) != null;
+    }
+
+    private void display(long chat, SelectionGuide guide, String warning) {
+        if (telegram.sendText(chat, warning + guide.text(), guide.keyboard())) waitFor(chat, guide);
     }
 
     @Transactional
     public boolean acceptInput(long chat, String text, String lang, Set<Long> admins) {
-        if (!cancelInput(chat)) return false;
-        handle(chat, "/pick " + text, lang, admins);
+        Input input = waiting.remove(chat);
+        if (input == null) return false;
+        if (!input.deadline().isAfter(Instant.now())) {
+            handle(chat, "/pick_menu", lang, admins);
+        } else if (input.guide() == null) {
+            handle(chat, "/pick " + text, lang, admins);
+        } else {
+            SelectionGuide guide = input.guide();
+            String warning = guide.reviewing() || guide.answer(text) ? "" :
+                    label(lang, "Сократите ответ. Лимит заявки — 2000 символов.", "Скоротіть відповідь. Ліміт заявки — 2000 символів.",
+                            "Zkraťte odpověď. Limit žádosti je 2000 znaků.", "Shorten your answer. The request limit is 2000 characters.") + "\n\n";
+            display(chat, guide, warning);
+        }
         return true;
+    }
+
+    @Transactional
+    public void guideAction(long chat, String data, String lang, Set<Long> admins) {
+        Input input = waiting.get(chat);
+        if (input == null || input.guide() == null) return;
+        if (!input.deadline().isAfter(Instant.now())) {
+            handle(chat, "/pick_menu", lang, admins);
+            return;
+        }
+        SelectionGuide guide = input.guide();
+        switch (guide.move(data)) {
+            case SHOW -> display(chat, guide, "");
+            case SEND -> handle(chat, "/pick " + guide.summary(), lang, admins);
+            case CANCEL -> handle(chat, "/premium", lang, admins);
+            case STALE -> { }
+        }
     }
 
     private final JdbcTemplate db;
@@ -69,7 +109,7 @@ public class CarSelection {
 
                 До 2000 символов, без личных данных.""",
             "❌ Отменить",
-            "Заявка на подбор в очереди №", "Подбор временно недоступен.", "Ваш подбор №"),
+            "Заявка принята · №", "Подбор временно недоступен.", "Ваш подбор №"),
         new Labels("🚗 Підбір авто",
             """
                 Опишіть одним повідомленням, яке авто ви шукаєте та що для вас важливо.
@@ -84,7 +124,7 @@ public class CarSelection {
 
                 До 2000 символів, без особистих даних.""",
             "❌ Скасувати",
-            "Заявка на підбір у черзі №", "Підбір тимчасово недоступний.", "Ваш підбір №"),
+            "Заявку прийнято · №", "Підбір тимчасово недоступний.", "Ваш підбір №"),
         new Labels("🚗 Výběr auta",
             """
                 V jedné zprávě popište, jaké auto hledáte a na čem vám záleží.
@@ -99,7 +139,7 @@ public class CarSelection {
 
                 Maximálně 2000 znaků, bez osobních údajů.""",
             "❌ Zrušit",
-            "Žádost ve frontě č. ", "Výběr je dočasně nedostupný.", "Váš výběr č. "),
+            "Žádost přijata · č. ", "Výběr je dočasně nedostupný.", "Váš výběr č. "),
         new Labels("🚗 Car selection",
             """
                 Tell us in one message what kind of car you’re looking for and what matters to you.
@@ -114,7 +154,7 @@ public class CarSelection {
 
                 Up to 2000 characters. Leave out personal details.""",
             "❌ Cancel",
-            "Request queued #", "Selection temporarily unavailable.", "Your selection #"));
+            "Request received · #", "Selection temporarily unavailable.", "Your selection #"));
 
     private static Labels labels(String lang) {
         return TEXT.get(switch (lang) { case "ru" -> 0; case "uk" -> 1; case "cs" -> 2; default -> 3; });
@@ -172,23 +212,37 @@ public class CarSelection {
             return;
         }
         if (!open.isEmpty()) {
-            send(chat, l.pending() + open.get(0).id());
+            telegram.sendText(chat, l.pending() + open.get(0).id(), PremiumAccess.button("⬅️ Premium", "filter_premium"));
+            return;
+        }
+        if (text.equals("/pick_menu")) {
+            telegram.sendText(chat, l.button() + "\n\n" + label(lang,
+                    "Опишите пожелания одним сообщением или ответьте на вопросы. Любой вопрос можно пропустить.",
+                    "Опишіть побажання одним повідомленням або дайте відповіді на запитання. Будь-яке запитання можна пропустити.",
+                    "Popište svá přání v jedné zprávě nebo odpovězte na otázky. Každou můžete přeskočit.",
+                    "Send your preferences in one message or answer a few questions. You can skip any question."),
+                    InlineKeyboardMarkup.builder().keyboard(List.of(
+                            BotActions.row("✍️ " + label(lang, "Одним сообщением", "Одним повідомленням", "Jednou zprávou", "One message"), "premium:free"),
+                            BotActions.row("📝 " + label(lang, "Шаг за шагом", "Крок за кроком", "Krok za krokem", "Step by step"), "premium:guided"),
+                            BotActions.row("⬅️ Premium", "premium:pick_cancel"))).build());
+            return;
+        }
+        if (text.equals("/pick_guided")) {
+            display(chat, new SelectionGuide(lang), "");
             return;
         }
         String wishes = text.startsWith("/pick") ? text.substring(5).strip() : "";
         if (wishes.isBlank() || wishes.length() > 2000) {
             if (telegram.sendText(chat, l.button() + "\n\n" + l.prompt(),
                     PremiumAccess.button(l.cancel(), "premium:pick_cancel"))) {
-                Instant now = Instant.now();
-                waiting.values().removeIf(deadline -> !deadline.isAfter(now));
-                waiting.put(chat, now.plusSeconds(1800));
+                waitFor(chat, null);
             }
             return;
         }
         db.update("INSERT INTO car_selection_requests(chat_id,language_code,wishes) VALUES (?,?,?)", chat, lang, wishes);
         Request request = pending("AND chat_id=?", chat).get(0);
         for (long id : staff) show(id, request);
-        send(chat, l.pending() + request.id());
+        telegram.sendText(chat, l.pending() + request.id(), PremiumAccess.button("⬅️ Premium", "filter_premium"));
     }
 
     private void admin(long chat, String[] p, String lang) {

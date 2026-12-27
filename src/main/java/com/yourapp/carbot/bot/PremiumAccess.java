@@ -12,11 +12,13 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
+import static com.yourapp.carbot.bot.BotActions.label;
+
 @Component
 public class PremiumAccess {
     static final String MENU = "💎 AutoCZ Premium";
     static final String BUTTON = "💎 Premium";
-    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm z")
+    static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm z")
             .withZone(ZoneId.of("Europe/Prague"));
     private final JdbcTemplate db;
     private final TelegramDeliveryService telegram;
@@ -26,47 +28,28 @@ public class PremiumAccess {
         this.telegram = telegram;
     }
 
-    private record Copy(String period, String benefits, String trial, String until, String start,
-                        String expired, String payment) {}
-
-    private static Copy copy(String lang) {
+    private static String benefits(String lang) {
         return switch (lang) {
-            case "ru" -> new Copy("30 дней", """
-                    💎 Экономьте время и деньги при поиске авто
-
-                    ✅ До 5 поисков одновременно вместо одного — для разных марок, городов и бюджетов.
-                    📉 История цен в избранном — смотрите, как менялась цена авто.
-                    🔔 Уведомления о скидках — сообщим, когда продавец снизит цену.
-                    🚗 Помощь с подбором авто под ваш бюджет и пожелания.""",
-                    "Пробный доступ", "Действует до ", "🎁 Попробовать бесплатно на 7 дней", "Срок доступа истёк.",
-                    "После проверки оплаты добавим 30 дней Premium. Без автопродления.");
-            case "uk" -> new Copy("30 днів", """
-                    💎 Заощаджуйте час і гроші на пошуку авто
-
-                    ✅ До 5 пошуків одночасно замість одного — для різних марок, міст і бюджетів.
-                    📉 Історія цін в обраному — переглядайте, як змінювалася ціна авто.
-                    🔔 Сповіщення про знижки — повідомимо, коли продавець знизить ціну.
-                    🚗 Допомога з підбором авто за вашим бюджетом і побажаннями.""",
-                    "Пробний доступ", "Діє до ", "Спробувати 7 днів безкоштовно", "Термін доступу минув.",
-                    "Після перевірки оплати додамо 30 днів Premium. Без автопродовження.");
-            case "cs" -> new Copy("30 dní", """
-                    💎 Ušetřete čas i peníze při hledání auta
-
-                    ✅ Až 5 hledání najednou místo jednoho — pro různé značky, města a rozpočty.
-                    📉 Historie cen — zjistěte, jak se měnily ceny oblíbených aut.
-                    🔔 Upozornění na zlevnění — dáme vám vědět, když prodejce sníží cenu.
-                    🚗 Pomůžeme vám vybrat auto podle vašich potřeb a rozpočtu.""",
-                    "Zkušební přístup", "Platí do ", "🎁 Vyzkoušet na 7 dní zdarma", "Přístup skončil.",
-                    "Po ověření platby přidáme 30 dní Premium. Bez automatického prodloužení.");
-            default -> new Copy("30 days", """
-                    💎 Save time and money on your car search
-
-                    ✅ Run up to 5 searches at once instead of one, each with its own brand, city and budget.
-                    📉 Price history — see how prices have changed for your favorites.
-                    🔔 Price drop alerts — get notified when a seller lowers the price.
-                    🚗 Get help finding a car that fits your needs and budget.""",
-                    "Trial", "Valid until ", "🎁 Try free for 7 days", "Your access has expired.",
-                    "We’ll add 30 days of Premium after payment verification. No automatic renewal.");
+            case "ru" -> """
+                    🔍 До 5 независимых поисков вместо одного. Сравнивайте марки, города и бюджеты.
+                    📉 Следите за историей цен в избранном.
+                    🔔 Узнавайте, когда продавец снижает цену.
+                    🚗 Получите помощь с выбором авто под ваши задачи.""";
+            case "uk" -> """
+                    🔍 До 5 пошуків одночасно замість одного. Порівнюйте марки, міста й бюджети.
+                    📉 Переглядайте історію цін в обраному.
+                    🔔 Дізнавайтеся, коли продавець знижує ціну.
+                    🚗 Отримайте допомогу з вибором авто для ваших потреб.""";
+            case "cs" -> """
+                    🔍 Až 5 nezávislých filtrů místo jednoho. Porovnejte značky, města i rozpočty.
+                    📉 Sledujte vývoj cen oblíbených aut.
+                    🔔 Upozorníme vás na snížení ceny.
+                    🚗 Pomůžeme vám vybrat auto podle vašich potřeb.""";
+            default -> """
+                    🔍 Run up to 5 searches instead of one. Compare brands, cities and budgets.
+                    📉 Track price history for saved cars.
+                    🔔 Get notified when a seller lowers the price.
+                    🚗 Get help choosing a car that fits your needs.""";
         };
     }
 
@@ -96,7 +79,6 @@ public class PremiumAccess {
             telegram.sendText(chat, MENU, InlineKeyboardMarkup.builder().keyboard(List.of(BotActions.home(lang))).build());
             return;
         }
-        Copy c = copy(lang);
         Access access = get(chat);
         OffsetDateTime now = OffsetDateTime.now();
         if (activate && access == null) {
@@ -111,32 +93,44 @@ public class PremiumAccess {
                         """, chat);
             }
         }
-        String status;
+        boolean active = access != null && access.until() != null && access.until().isAfter(now);
+        PremiumAccount account = PremiumAccount.load(db, chat, active);
         var rows = new java.util.ArrayList<InlineKeyboardRow>();
-        if (access == null) {
-            status = "";
-            rows.addAll(button(c.start(), fromAnnouncement ? "premium_launch:trial" : "premium:trial").getKeyboard());
-        } else if (access.until() != null && access.until().isAfter(now)) {
-            status = (access.trial() ? c.trial() : "Premium") + " · " + c.until() + DATE.format(access.until());
-            rows.addAll(button(CarSelection.menu(lang), "premium:pick").getKeyboard());
-            rows.addAll(button(CarBotKeyboardFactory.filterMenuLabel(lang), "filter_slots").getKeyboard());
+        String period = label(lang, "30 дней", "30 днів", "30 dní", "30 days");
+        String price = (bankEnabled ? "99 Kč " + label(lang, "или", "або", "nebo", "or") + " " : "") + StarPayments.PRICE + " ⭐";
+        String text;
+        if (active) {
+            String expiry = label(lang, "Действует до ", "Діє до ", "Platí do ", "Valid until ") + DATE.format(access.until());
+            text = account.dashboard(lang, access.trial(), expiry, now, access.until());
+            rows.add(BotActions.row(CarBotKeyboardFactory.filterMenuLabel(lang), "filter_slots"));
+            rows.add(BotActions.row("⭐ " + label(lang, "Избранное и цены", "Обране й ціни", "Oblíbená auta a ceny", "Favorites and prices"), "nav:favorites"));
+            if (account.request() == null || account.answered()) rows.add(BotActions.row(CarSelection.menu(lang), "premium:pick"));
         } else {
-            status = c.expired();
+            text = MENU + "\n\n" + benefits(lang);
+            if (access == null) {
+                rows.add(BotActions.row("🎁 " + label(lang, "Попробовать бесплатно на 7 дней", "Спробувати 7 днів безкоштовно",
+                        "Vyzkoušet na 7 dní zdarma", "Try free for 7 days"), fromAnnouncement ? "premium_launch:trial" : "premium:trial"));
+            } else {
+                text += "\n\n⏳ " + label(lang, "Срок доступа истёк.", "Термін доступу минув.", "Přístup skončil.", "Your access has expired.");
+            }
+            text += account.statuses(lang);
+            if (account.reviewing()) text += "\n\n" + BankPayments.copy(lang).pending();
         }
-        String pay = switch (lang) {
-            case "uk" -> "Оплатити одразу весь період";
-            case "ru" -> "Оплатить сразу весь период";
-            case "cs" -> "Zaplatit celé období najednou";
-            default -> "Pay for the full period now";
-        };
-        rows.addAll(button(pay, "premium:pay").getKeyboard());
+        if (!account.reviewing()) {
+            text += "\n\n💳 " + price + " · " + period;
+            if (!active) text += "\n" + label(lang,
+                    "Активация после проверки оплаты. Без автопродления.",
+                    "Активація після перевірки оплати. Без автопродовження.",
+                    "Aktivace po ověření platby. Bez automatického prodloužení.",
+                    "Access starts after payment verification. No automatic renewal.");
+            else text += "\n" + label(lang, "Без автопродления.", "Без автопродовження.", "Bez automatického prodloužení.", "No automatic renewal.");
+            String pay = access == null ? label(lang, "Оплатить сразу весь период", "Оплатити одразу весь період",
+                    "Zaplatit celé období najednou", "Pay for the full period now")
+                    : label(lang, "Продлить на 30 дней", "Продовжити на 30 днів", "Prodloužit o 30 dní", "Extend by 30 days");
+            rows.add(BotActions.row("💳 " + pay, "premium:pay"));
+        } else rows.add(BotActions.row("🔄 " + label(lang, "Обновить статус", "Оновити статус", "Aktualizovat stav", "Refresh status"), "filter_premium"));
         rows.add(BotActions.support(lang));
-        var keyboard = InlineKeyboardMarkup.builder().keyboard(rows).build();
-        String price = (bankEnabled ? "99 Kč / " : "") + StarPayments.PRICE + " ⭐";
-        String heading = "⭐ PREMIUM — " + price + " · " + c.period();
-        telegram.sendText(chat, heading + "\n\n" + c.benefits()
-                + (status.isEmpty() ? "" : "\n\n" + status)
-                + "\n\n" + c.payment(), keyboard);
+        telegram.sendText(chat, text, InlineKeyboardMarkup.builder().keyboard(rows).build());
     }
 
     private void startTracking(long chat) {
