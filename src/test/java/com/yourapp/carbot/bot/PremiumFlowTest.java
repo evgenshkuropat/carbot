@@ -271,6 +271,17 @@ class PremiumFlowTest {
         assertEquals(List.of("premium:stars", "filter_premium"), buttons.get(43L));
     }
 
+    @Test void trialSelectionAcceptsFreeTextWithoutBudgetOrMake() {
+        click(42, "premium:trial");
+        click(42, "premium:pick");
+        assertTrue(messages.get(42L).contains("именно для вас"));
+        String wishes = "Езжу по городу.\nНужно место для коляски.";
+        sendMessage(42, wishes);
+        assertEquals(wishes, db.queryForObject("SELECT wishes FROM car_selection_requests WHERE chat_id=42", String.class));
+        assertTrue(messages.get(99L).contains(wishes));
+        assertTrue(messages.get(42L).contains("№"));
+    }
+
     @Test void trialSelectionAcceptsPlainBudgetAfterClick() {
         click(42, "premium:trial");
         assertTrue(keyboards.get(42L).getKeyboard().stream().flatMap(row -> row.stream())
@@ -328,7 +339,7 @@ class PremiumFlowTest {
         click(42, "filter_premium");
         assertTrue(buttons.get(42L).contains("premium:pick"));
         click(42, "premium:pick");
-        assertTrue(messages.get(42L).contains("300 000 Kč"));
+        assertTrue(messages.get(42L).contains("одним сообщением"));
     }
 
     @Test void starsReceiptDoesNotExtendTrialUntilAdminApproval() {
