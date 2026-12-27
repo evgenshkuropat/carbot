@@ -5,11 +5,27 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
 import java.util.Set;
 
 @Component
 public class CarSelection {
+    private final ConcurrentHashMap<Long, Instant> waiting = new ConcurrentHashMap<>();
+
+    public boolean cancelInput(long chat) {
+        Instant deadline = waiting.remove(chat);
+        return deadline != null && deadline.isAfter(Instant.now());
+    }
+
+    @Transactional
+    public boolean acceptInput(long chat, String text, String lang, Set<Long> admins) {
+        if (!cancelInput(chat)) return false;
+        handle(chat, "/pick " + text, lang, admins);
+        return true;
+    }
+
     private final JdbcTemplate db;
     private final TelegramDeliveryService telegram;
 
@@ -23,17 +39,17 @@ public class CarSelection {
 
     private record Labels(String button, String prompt, String pending, String unavailable, String answer) {}
     private static final List<Labels> TEXT = List.of(
-        new Labels("💎 Подбор авто",
-            "Укажите бюджет в Kč, город, желаемый пробег, коробку и другие пожелания. Отправьте их одной командой /pick до 2000 символов. Не добавляйте личные данные.",
+        new Labels("🚗 Подбор авто",
+            "Отправьте сумму в Kč одним сообщением. Можно добавить город, пробег, коробку и другие пожелания. До 2000 символов, без личных данных.",
             "Заявка на подбор в очереди №", "Подбор временно недоступен.", "Ваш подбор №"),
-        new Labels("💎 Підбір авто",
-            "Вкажіть бюджет у Kč, місто, бажаний пробіг, коробку та інші побажання. Надішліть їх однією командою /pick до 2000 символів. Без особистих даних.",
+        new Labels("🚗 Підбір авто",
+            "Надішліть суму в Kč одним повідомленням. Можете додати місто, пробіг, коробку та інші побажання. До 2000 символів, без особистих даних.",
             "Заявка на підбір у черзі №", "Підбір тимчасово недоступний.", "Ваш підбір №"),
-        new Labels("💎 Výběr auta",
-            "Uveďte rozpočet v Kč, město, nájezd, převodovku a další přání. Pošlete je příkazem /pick do 2000 znaků. Bez osobních údajů.",
+        new Labels("🚗 Výběr auta",
+            "Pošlete částku v Kč v jedné zprávě. Můžete přidat město, nájezd, převodovku a další přání. Do 2000 znaků, bez osobních údajů.",
             "Žádost ve frontě č. ", "Výběr je dočasně nedostupný.", "Váš výběr č. "),
-        new Labels("💎 Car selection",
-            "Include your budget in Kč, city, preferred mileage, transmission and other preferences. Send one /pick message of up to 2000 characters. Leave out personal details.",
+        new Labels("🚗 Car selection",
+            "Send your budget in Kč in one message. You can include city, mileage, transmission and other preferences. Up to 2000 characters, no personal details.",
             "Request queued #", "Selection temporarily unavailable.", "Your selection #"));
 
     private static Labels labels(String lang) {
@@ -45,7 +61,7 @@ public class CarSelection {
     // Older Telegram reply keyboards can still send either of the former labels.
     static boolean opensPremium(String text) {
         return PremiumAccess.BUTTON.equals(text) || "Premium".equals(text) || PremiumAccess.MENU.equals(text)
-                || TEXT.stream().anyMatch(t -> t.button().equals(text));
+                || TEXT.stream().anyMatch(t -> t.button().equals(text.replaceFirst("^💎 ", "🚗 ")));
     }
 
     static boolean handles(String text) {
@@ -73,6 +89,7 @@ public class CarSelection {
 
     @Transactional
     public void handle(long chat, String text, String lang, Set<Long> admins) {
+        cancelInput(chat);
         String[] parts = text.split("\\s+", 3);
         if (text.startsWith("/admin_")) {
             if (admins.contains(chat)) admin(chat, parts);
@@ -96,7 +113,11 @@ public class CarSelection {
         }
         String wishes = text.startsWith("/pick") ? text.substring(5).strip() : "";
         if (wishes.isBlank() || wishes.length() > 2000) {
-            send(chat, l.prompt() + "\n\n/pick 300 000 Kč, Praha, kombi, automat, ≤150 000 km");
+            if (send(chat, l.prompt() + "\n\n300 000 Kč, Praha, kombi, automat, ≤150 000 km\n\n/cancel")) {
+                Instant now = Instant.now();
+                waiting.values().removeIf(deadline -> !deadline.isAfter(now));
+                waiting.put(chat, now.plusSeconds(1800));
+            }
             return;
         }
         db.update("INSERT INTO car_selection_requests(chat_id,language_code,wishes) VALUES (?,?,?)", chat, lang, wishes);

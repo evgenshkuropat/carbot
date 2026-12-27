@@ -255,13 +255,19 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                     : null;
 
             if (text.startsWith("/")) {
+                if (selection.cancelInput(chatId) && text.equals("/cancel")) {
+                    selection.handle(chatId, "/premium", lang(chatId), adminChatIds);
+                    return;
+                }
                 handleCommand(chatId, username, telegramLanguageCode, text);
                 return;
             }
 
             if (handleMenuButton(chatId, text)) {
+                selection.cancelInput(chatId);
                 return;
             }
+            if (chatId > 0 && selection.acceptInput(chatId, text, lang(chatId), adminChatIds)) return;
 
             if (userStateService.getStep(chatId) == BotStep.EDITING_MODEL_QUERY
                     || userStateService.getStep(chatId) == BotStep.WAITING_MODEL_QUERY) {
@@ -745,6 +751,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
     private void handleCallback(Update update) throws Exception {
         String data = botInputParser.callbackData(update.getCallbackQuery().getData());
         Long chatId = update.getCallbackQuery().getMessage().getChatId();
+        selection.cancelInput(chatId);
         if (!data.startsWith("survey:")) log.info("BOT CALLBACK chatId={} data={}", chatId, data);
         String callbackId = update.getCallbackQuery().getId();
 

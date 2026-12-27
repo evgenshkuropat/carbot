@@ -271,6 +271,32 @@ class PremiumFlowTest {
         assertEquals(List.of("premium:stars", "filter_premium"), buttons.get(43L));
     }
 
+    @Test void trialSelectionAcceptsPlainBudgetAfterClick() {
+        click(42, "premium:trial");
+        assertTrue(keyboards.get(42L).getKeyboard().stream().flatMap(row -> row.stream())
+                .anyMatch(b -> "premium:pick".equals(b.getCallbackData()) && b.getText().startsWith("🚗")));
+        click(42, "premium:pick");
+        sendMessage(42, "/cancel");
+        assertTrue(buttons.get(42L).contains("premium:pick"));
+        click(42, "premium:pick");
+        sendMessage(42, "300000");
+        assertEquals("300000", db.queryForObject("SELECT wishes FROM car_selection_requests WHERE chat_id=42", String.class));
+        assertTrue(messages.get(99L).contains("300000"));
+        assertTrue(messages.get(42L).contains("№"));
+    }
+
+    private void sendMessage(long chat, String text) {
+        var update = mock(Update.class, RETURNS_DEEP_STUBS);
+        when(update.getPreCheckoutQuery()).thenReturn(null);
+        when(update.hasMessage()).thenReturn(true);
+        when(update.getMessage().getSuccessfulPayment()).thenReturn(null);
+        when(update.getMessage().getRefundedPayment()).thenReturn(null);
+        when(update.getMessage().getChatId()).thenReturn(chat);
+        when(update.getMessage().hasText()).thenReturn(true);
+        when(update.getMessage().getText()).thenReturn(text);
+        bot.consume(update);
+    }
+
     @Test void bankRequiresOwnerSubmissionAndAdminApproval() {
         click(42, "filter_premium");
         assertEquals(List.of("premium:trial", "premium:pay"), buttons.get(42L));
@@ -302,7 +328,7 @@ class PremiumFlowTest {
         click(42, "filter_premium");
         assertTrue(buttons.get(42L).contains("premium:pick"));
         click(42, "premium:pick");
-        assertTrue(messages.get(42L).contains("/pick"));
+        assertTrue(messages.get(42L).contains("300 000 Kč"));
     }
 
     @Test void starsReceiptDoesNotExtendTrialUntilAdminApproval() {
