@@ -78,6 +78,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
     private final BankPayments bank;
     private final PremiumAnalytics analytics;
     private final TrialSurvey survey;
+    private final PremiumAnnouncement announcement;
     @Value("${premium.bank.enabled:true}")
     private boolean bankEnabled;
 
@@ -106,6 +107,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             BankPayments bank,
             PremiumAnalytics analytics,
             TrialSurvey survey,
+            PremiumAnnouncement announcement,
             MessageService messages,
             @Value("${support.raiffeisen-account:}") String supportRaiffeisenAccount,
             @Value("${telegram.bot.admin-chat-ids:}") String adminChatIdsRaw
@@ -134,6 +136,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         this.bank = bank;
         this.analytics = analytics;
         this.survey = survey;
+        this.announcement = announcement;
         this.messages = messages;
         this.supportRaiffeisenAccount = supportRaiffeisenAccount;
         this.adminChatIds = parseAdminChatIds(adminChatIdsRaw);
@@ -439,6 +442,9 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 resetActiveInputFlows(chatId);
                 startNewFilterSetup(chatId);
             }
+            case "/admin_premium_broadcast" -> {
+                if (chatId > 0 && isAdmin(chatId)) announcement.preview(chatId, lang(chatId));
+            }
             case "/admin_premium_stats" -> {
                 if (chatId > 0 && isAdmin(chatId)) showPremiumStats(chatId, 7);
             }
@@ -692,6 +698,14 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         String callbackId = update.getCallbackQuery().getId();
 
         answerCallback(callbackId);
+        if ("premium_launch:send".equals(data)) {
+            if (chatId <= 0 || !isAdmin(chatId) || !chatId.equals(update.getCallbackQuery().getFrom().getId())) return;
+            if (announcement.enqueue(chatId)) {
+                sendMessage(chatId, "Рассылка запущена. Статус — /admin_premium_broadcast");
+                announcement.dispatch();
+            } else sendMessage(chatId, announcement.status());
+            return;
+        }
         if (data.startsWith("premium_stats:") || data.startsWith("survey:")) {
             if (chatId <= 0 || !chatId.equals(update.getCallbackQuery().getFrom().getId())) return;
             if (data.startsWith("survey:")) survey.answer(chatId, data, lang(chatId));
@@ -3549,6 +3563,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 + "- /admin_picks — заявки на підбір авто\n"
                 + "- /admin_premium — статистика Premium\n"
                 + "- /admin_premium_stats — аналітика та опитування\n"
+                + "- /admin_premium_broadcast — анонс Premium та стан розсилки\n"
                 + "- /admin_payments — платежі Stars\n"
                 + "- /admin_bank — перевірити перекази (до 10)\n"
                 + "- /admin_premium ID дні — надати Premium (0 — скасувати)\n"

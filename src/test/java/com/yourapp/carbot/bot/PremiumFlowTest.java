@@ -42,7 +42,7 @@ class PremiumFlowTest {
         db.execute("CREATE TABLE cars(id bigint primary key, price_value int)");
         db.execute("CREATE TABLE favorite_cars(chat_id bigint, car_id bigint, tracked_price int)");
         for (String file : List.of("V2__premium_car_selection", "V3__premium_access", "V7__premium_stars",
-                "V8__premium_bank_requests", "V9__star_payment_review", "V10__premium_analytics")) {
+                "V8__premium_bank_requests", "V9__star_payment_review", "V10__premium_analytics", "V11__premium_announcement")) {
             new ResourceDatabasePopulator(new ClassPathResource("db/migration/" + file + ".sql")).execute(ds);
         }
         var delivery = new TelegramDeliveryService(null, null) {
@@ -66,7 +66,8 @@ class PremiumFlowTest {
         bot = new CarTelegramBot("test", mock(TelegramClient.class), new BotInputParser(), null, null,
                 delivery, null, filters, null, null, null, null, null, null, null, null, null, null,
                 null, selection, new StarPayments(db, premium), new BankPayments(db, premium, "test/0800", "test/5500"),
-                new PremiumAnalytics(db), survey, new MessageService(), "", "99");
+                new PremiumAnalytics(db), survey, new PremiumAnnouncement(db, delivery, Runnable::run),
+                new MessageService(), "", "99");
         ReflectionTestUtils.setField(bot, "bankEnabled", true);
     }
 
@@ -168,6 +169,36 @@ class PremiumFlowTest {
         assertTrue(stats.contains("платежи банк / Stars — 1 / 0"));
         assertTrue(analytics.report(0).contains("Начали пробу — 2"));
         assertTrue(analytics.report(30).contains("Начали пробу — 2"));
+    }
+
+    @Test void onlyAdminCanLaunchOnceAndOfferMatchesTrialEligibility() {
+        trial(43, 210);
+        db.execute("INSERT INTO telegram_subscribers(chat_id,notifications_paused) VALUES (44,true),(-45,false)");
+        click(42, "premium_launch:send");
+        assertTrue(messages.isEmpty());
+        var update = mock(Update.class, RETURNS_DEEP_STUBS);
+        when(update.getPreCheckoutQuery()).thenReturn(null);
+        when(update.hasMessage()).thenReturn(true);
+        when(update.getMessage().getSuccessfulPayment()).thenReturn(null);
+        when(update.getMessage().getRefundedPayment()).thenReturn(null);
+        when(update.getMessage().getChatId()).thenReturn(99L);
+        when(update.getMessage().hasText()).thenReturn(true);
+        when(update.getMessage().getText()).thenReturn("/admin_premium_broadcast");
+        bot.consume(update);
+        assertEquals(Set.of(99L), messages.keySet());
+        assertTrue(messages.get(99L).contains("получателей сейчас: 2"));
+        click(99, buttons.get(99L).get(0));
+        assertEquals(Set.of(42L,43L,99L), messages.keySet());
+        assertTrue(messages.get(42L).contains("бесплатно на 7 дней"));
+        assertTrue(messages.get(43L).contains("з’явився"));
+        assertFalse(messages.get(43L).contains("7 днів"));
+        assertTrue(messages.get(99L).contains("Отправлено: 2"));
+        click(42, buttons.get(42L).get(0));
+        assertTrue(buttons.get(42L).contains("premium:trial"));
+        assertNull(until());
+        messages.clear();
+        click(99, "premium_launch:send");
+        assertEquals(Set.of(99L), messages.keySet());
     }
 
     @Test void bankRequiresOwnerSubmissionAndAdminApproval() {
