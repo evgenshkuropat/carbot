@@ -29,13 +29,13 @@ public class PremiumAccess {
     private static Copy copy(String lang) {
         return switch (lang) {
             case "ru" -> new Copy("Персональный подбор с помощью ChatGPT. Администратор пришлёт до 3 вариантов по вашим пожеланиям.",
-                    "Пробный доступ", "Действует до ", "🎁 Попробовать бесплатно на 7 дней", "Доступ истёк. Для продления передайте ID администратору.", "Бесплатный тариф");
+                    "Пробный доступ", "Действует до ", "🎁 Попробовать бесплатно на 7 дней", "Доступ истёк. Продлите доступ кнопкой ниже.", "Бесплатный тариф");
             case "uk" -> new Copy("Персональний підбір за допомогою ChatGPT. Адміністратор надішле до 3 варіантів за вашими побажаннями.",
-                    "Пробний доступ", "Діє до ", "🎁 Спробувати безкоштовно на 7 днів", "Доступ завершено. Для продовження передайте ID адміністратору.", "Безкоштовний тариф");
+                    "Пробний доступ", "Діє до ", "🎁 Спробувати безкоштовно на 7 днів", "Доступ завершено. Продовжте доступ кнопкою нижче.", "Безкоштовний тариф");
             case "cs" -> new Copy("Osobní výběr s pomocí ChatGPT. Správce pošle až 3 návrhy podle vašich požadavků.",
-                    "Zkušební přístup", "Platí do ", "🎁 Vyzkoušet na 7 dní zdarma", "Přístup skončil. Pro prodloužení pošlete správci své ID.", "Bezplatný tarif");
+                    "Zkušební přístup", "Platí do ", "🎁 Vyzkoušet na 7 dní zdarma", "Přístup skončil. Prodloužit můžete tlačítkem níže.", "Bezplatný tarif");
             default -> new Copy("Personal car selection with ChatGPT. An admin will send up to 3 recommendations based on your preferences.",
-                    "Trial", "Valid until ", "🎁 Try free for 7 days", "Access ended. Send your ID to the admin to renew.", "Free plan");
+                    "Trial", "Valid until ", "🎁 Try free for 7 days", "Access ended. Use the button below to renew.", "Free plan");
         };
     }
 
@@ -81,6 +81,10 @@ public class PremiumAccess {
         } else {
             status = c.expired();
         }
+        var rows = new java.util.ArrayList<InlineKeyboardRow>();
+        if (keyboard != null) rows.addAll(keyboard.getKeyboard());
+        rows.addAll(button(StarPayments.offer(lang), "premium:stars").getKeyboard());
+        keyboard = InlineKeyboardMarkup.builder().keyboard(rows).build();
         String tracking = switch (lang) {
             case "ru" -> "В избранном доступна история цен. Сообщим, когда заметим снижение цены.";
             case "uk" -> "В обраному доступна історія цін. Повідомимо, коли помітимо зниження ціни.";
@@ -94,7 +98,7 @@ public class PremiumAccess {
             default -> "Up to 5 independent filters";
         };
         telegram.sendText(chat, MENU + "\n\n" + status + "\n\n" + c.description() + "\n\n📉 " + tracking
-                + "\n\n📋 " + filters + " /filters\n\nID " + chat, keyboard);
+                + "\n\n📋 " + filters + " /filters\n\n" + StarPayments.terms(lang) + "\n/paysupport · ID " + chat, keyboard);
     }
 
     private void startTracking(long chat) {
@@ -113,6 +117,11 @@ public class PremiumAccess {
 
     String grant(long chat, int days) {
         if (!subscriber(chat)) return "Подписчик не найден";
+        OffsetDateTime until = extend(chat, days);
+        return "Premium · ID " + chat + (until == null ? " · отключён" : " · до " + DATE.format(until));
+    }
+
+    OffsetDateTime extend(long chat, int days) {
         Access old = get(chat);
         OffsetDateTime now = OffsetDateTime.now();
         boolean active = old != null && old.until() != null && old.until().isAfter(now);
@@ -124,7 +133,7 @@ public class PremiumAccess {
         } else if (days > 0) {
             db.update("INSERT INTO premium_access(chat_id,premium_until) VALUES (?,?)", chat, until);
         }
-        return "Premium · ID " + chat + (until == null ? " · отключён" : " · до " + DATE.format(until));
+        return until;
     }
 
     String stats() {
@@ -138,7 +147,7 @@ public class PremiumAccess {
                        (SELECT COUNT(*) FROM car_selection_requests WHERE answered_at IS NULL)
                 FROM premium_access
                 """, (rs, i) -> MENU + "\nАктивных пробных — " + rs.getLong(1)
-                + "\nАктивных выданных вручную — " + rs.getLong(2)
+                + "\nАктивных без пробного периода — " + rs.getLong(2)
                 + "\nВсего пробных — " + rs.getLong(3)
                 + "\nЗапросили подбор с момента активации пробы — " + rs.getLong(4)
                 + "\nОткрытых заявок — " + rs.getLong(5));

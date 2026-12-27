@@ -74,6 +74,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
 
     private final Set<Long> adminChatIds;
     private final CarSelection selection;
+    private final StarPayments stars;
 
     public CarTelegramBot(
             @Value("${telegram.bot.token}") String botToken,
@@ -96,6 +97,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             UserListingService userListingService,
             CarBotKeyboardFactory keyboardFactory,
             CarSelection selection,
+            StarPayments stars,
             MessageService messages,
             @Value("${support.raiffeisen-account:}") String supportRaiffeisenAccount,
             @Value("${telegram.bot.admin-chat-ids:}") String adminChatIdsRaw
@@ -120,6 +122,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         this.userListingService = userListingService;
         this.keyboardFactory = keyboardFactory;
         this.selection = selection;
+        this.stars = stars;
         this.messages = messages;
         this.supportRaiffeisenAccount = supportRaiffeisenAccount;
         this.adminChatIds = parseAdminChatIds(adminChatIdsRaw);
@@ -138,6 +141,43 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
     @Override
     public void consume(Update update) {
         try {
+            if (update.getPreCheckoutQuery() != null) {
+                var q = update.getPreCheckoutQuery();
+                boolean ok = false;
+                try {
+                    ok = adminChatIds.stream().anyMatch(id -> id > 0)
+                            && stars.checkout(q.getFrom().getId(), q.getInvoicePayload(), q.getTotalAmount(), q.getCurrency());
+                } catch (RuntimeException e) {
+                    log.error("Stars checkout failed", e);
+                }
+                var answer = org.telegram.telegrambots.meta.api.methods.AnswerPreCheckoutQuery.builder()
+                        .preCheckoutQueryId(q.getId()).ok(ok);
+                if (!ok) answer.errorMessage("AutoCZ Premium: /start → /premium");
+                telegramClient.execute(answer.build());
+                return;
+            }
+            if (update.hasMessage() && (update.getMessage().getSuccessfulPayment() != null
+                    || update.getMessage().getRefundedPayment() != null)) {
+                var msg = update.getMessage();
+                Long chat = msg.getChatId();
+                if (chat <= 0) return;
+                boolean paid = msg.getSuccessfulPayment() != null;
+                boolean changed;
+                try {
+                    changed = paid ? stars.paid(chat, msg.getSuccessfulPayment()) : stars.refunded(chat, msg.getRefundedPayment());
+                } catch (RuntimeException ex) {
+                    notifyPaymentAdmins("⚠️ Проверьте транзакцию Stars · ID " + chat + " · update " + update.getUpdateId());
+                    sendMessage(chat, "⚠️ AutoCZ Premium · /paysupport");
+                    throw ex;
+                }
+                if (changed) {
+                    String event = (paid ? "✅" : "↩️") + " AutoCZ Premium · " + StarPayments.PRICE + " ⭐";
+                    notifyPaymentAdmins(event + " · ID " + chat);
+                    sendMessage(chat, event + "\n/paysupport");
+                    selection.handle(chat, "/premium", lang(chat), adminChatIds);
+                }
+                return;
+            }
             if (update.hasCallbackQuery()) {
                 handleCallback(update);
                 return;
@@ -225,6 +265,14 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         } catch (Exception e) {
             log.error("Failed to process Telegram update updateId={}", update.getUpdateId(), e);
         }
+    }
+
+    private boolean notifyPaymentAdmins(String text) {
+        boolean delivered = false;
+        for (Long id : adminChatIds) {
+            if (id > 0) delivered |= telegramDeliveryService.sendText(id, text, null);
+        }
+        return delivered;
     }
 
     private boolean handleMenuButton(Long chatId, String text) {
@@ -370,6 +418,36 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             case "/filter" -> {
                 resetActiveInputFlows(chatId);
                 startNewFilterSetup(chatId);
+            }
+            case "/admin_payments" -> {
+                if (chatId > 0 && isAdmin(chatId)) sendMessage(chatId, stars.summary());
+            }
+            case "/admin_payreply" -> {
+                if (chatId <= 0 || !isAdmin(chatId)) return;
+                String[] parts = text.split("\\s+", 3);
+                if (parts.length != 3 || !parts[1].matches("[1-9][0-9]{0,17}") || parts[2].length() > 3900) {
+                    sendMessage(chatId, "/admin_payreply ID текст");
+                    return;
+                }
+                boolean sent = telegramDeliveryService.sendText(Long.parseLong(parts[1]), "🆘 AutoCZ Premium\n" + parts[2], null);
+                sendMessage(chatId, sent ? "✅" : "⚠️ Не доставлено");
+            }
+            case "/paysupport" -> {
+                if (chatId <= 0) return;
+                String problem = text.replaceFirst("^\\S+\\s*", "");
+                if (!problem.isBlank()) {
+                    boolean sent = notifyPaymentAdmins("🆘 Stars · ID " + chatId + "\n/admin_payreply " + chatId
+                            + " текст\n\n" + problem.substring(0, Math.min(3500, problem.length())));
+                    sendMessage(chatId, sent ? "✅ AutoCZ · ID " + chatId : "⚠️ /paysupport · ❌");
+                    return;
+                }
+                String hint = switch (lang(chatId)) {
+                    case "ru" -> "Опишите проблему и дату платежа после команды. Без паролей и реквизитов.";
+                    case "uk" -> "Опишіть проблему та дату оплати після команди. Без паролів і реквізитів.";
+                    case "cs" -> "Za příkaz napište problém a datum platby. Bez hesel a bankovních údajů.";
+                    default -> "Add your issue and payment date after the command. No passwords or bank details.";
+                };
+                sendMessage(chatId, "/paysupport …\n" + hint);
             }
             case "/filters" -> showFilterSlots(chatId);
             case "/myfilter" -> {
@@ -521,6 +599,19 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         String callbackId = update.getCallbackQuery().getId();
 
         answerCallback(callbackId);
+        if (chatId > 0 && "premium:stars".equals(data) && chatId.equals(update.getCallbackQuery().getFrom().getId())) {
+            if (adminChatIds.stream().noneMatch(id -> id > 0)) {
+                sendMessage(chatId, "⚠️ AutoCZ Premium · ⏸");
+                return;
+            }
+            try {
+                telegramClient.execute(StarPayments.invoice(chatId, lang(chatId)));
+            } catch (Exception ex) {
+                sendMessage(chatId, "⚠️ AutoCZ Premium · /paysupport");
+                throw ex;
+            }
+            return;
+        }
         int origin = 1; // Buttons sent before multiple filters belong to the original filter.
         if (data.matches("f[1-5]:.*")) {
             origin = data.charAt(1) - '0';
@@ -3336,6 +3427,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 + "\n\nАдмін-команди:\n"
                 + "- /admin_picks — заявки на підбір авто\n"
                 + "- /admin_premium — статистика Premium\n"
+                + "- /admin_payments — платежі Stars\n"
                 + "- /admin_premium ID дні — надати Premium (0 — скасувати)\n"
                 + "- /admin_owner_list — останні оголошення користувачів\n"
                 + "- /admin_incomplete — авто з неповними даними фільтрів";

@@ -8,6 +8,7 @@ bookmaker-live-scraper/
 *.log
 application-local.yml
 .env
+/rentbot-accounts.local.properties
 
 ### IntelliJ IDEA ###
 .idea/modules.xml
