@@ -23,7 +23,7 @@ class StarPaymentsTest {
         db.execute("INSERT INTO telegram_subscribers VALUES (42),(43)");
         db.execute("CREATE TABLE cars(id bigint primary key, price_value int)");
         db.execute("CREATE TABLE favorite_cars(chat_id bigint, car_id bigint, tracked_price int)");
-        for (String file : new String[]{"V2__premium_car_selection","V3__premium_access","V7__premium_stars"}) {
+        for (String file : new String[]{"V2__premium_car_selection","V3__premium_access","V7__premium_stars","V9__star_payment_review"}) {
             new ResourceDatabasePopulator(new ClassPathResource("db/migration/" + file + ".sql")).execute(ds);
         }
         var premium = new PremiumAccess(db, null);
@@ -50,9 +50,15 @@ class StarPaymentsTest {
         assertThrows(IllegalArgumentException.class, () -> service.paid(43, payment));
         tx.executeWithoutResult(status -> assertTrue(service.paid(42, payment)));
         assertFalse(service.paid(42, payment));
+        assertEquals(end, db.queryForObject(sql, OffsetDateTime.class));
+        assertFalse(service.checkout(42, payload, 350, "XTR"));
+        long first = service.pending(0).get(0).id();
+        tx.executeWithoutResult(status -> assertEquals(42L, service.approve(1, first)));
+        assertNull(service.approve(2, first));
         assertEquals(end.plusDays(30), db.queryForObject(sql, OffsetDateTime.class));
         payment.setTelegramPaymentChargeId("second");
         assertTrue(service.paid(42, payment));
+        service.approve(1, service.pending(42).get(0).id());
         assertEquals(end.plusDays(60), db.queryForObject(sql, OffsetDateTime.class));
         assertTrue(service.summary().contains("700 XTR"));
         var refund = new RefundedPayment("XTR", 350, payload, "first");
@@ -61,5 +67,11 @@ class StarPaymentsTest {
         assertFalse(service.paid(42, payment));
         assertEquals(end.plusDays(30), db.queryForObject(sql, OffsetDateTime.class));
         assertTrue(service.summary().contains("350 XTR"));
+        payment.setTelegramPaymentChargeId("third");
+        service.paid(42, payment);
+        long third = service.pending(42).get(0).id();
+        assertTrue(service.refunded(42, new RefundedPayment("XTR", 350, payload, "third")));
+        assertNull(service.approve(1, third));
+        assertEquals(end.plusDays(30), db.queryForObject(sql, OffsetDateTime.class));
     }
 }

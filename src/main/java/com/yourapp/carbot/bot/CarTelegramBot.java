@@ -75,6 +75,9 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
     private final Set<Long> adminChatIds;
     private final CarSelection selection;
     private final StarPayments stars;
+    private final BankPayments bank;
+    @Value("${premium.bank.enabled:true}")
+    private boolean bankEnabled;
 
     public CarTelegramBot(
             @Value("${telegram.bot.token}") String botToken,
@@ -98,6 +101,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             CarBotKeyboardFactory keyboardFactory,
             CarSelection selection,
             StarPayments stars,
+            BankPayments bank,
             MessageService messages,
             @Value("${support.raiffeisen-account:}") String supportRaiffeisenAccount,
             @Value("${telegram.bot.admin-chat-ids:}") String adminChatIdsRaw
@@ -123,6 +127,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         this.keyboardFactory = keyboardFactory;
         this.selection = selection;
         this.stars = stars;
+        this.bank = bank;
         this.messages = messages;
         this.supportRaiffeisenAccount = supportRaiffeisenAccount;
         this.adminChatIds = parseAdminChatIds(adminChatIdsRaw);
@@ -171,6 +176,12 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                     throw ex;
                 }
                 if (changed) {
+                    if (paid) {
+                        stars.pending(chat).forEach(request -> adminChatIds.stream().filter(id -> id > 0)
+                                .forEach(id -> sendStarReview(id, request)));
+                        sendMessage(chat, "350 ⭐ · " + BankPayments.copy(lang(chat)).pending() + "\n/paysupport");
+                        return;
+                    }
                     String event = (paid ? "✅" : "↩️") + " AutoCZ Premium · " + StarPayments.PRICE + " ⭐";
                     notifyPaymentAdmins(event + " · ID " + chat);
                     sendMessage(chat, event + "\n/paysupport");
@@ -419,8 +430,17 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 resetActiveInputFlows(chatId);
                 startNewFilterSetup(chatId);
             }
+            case "/admin_bank" -> {
+                if (chatId <= 0 || !isAdmin(chatId)) return;
+                var queue = bank.pending();
+                if (queue.isEmpty()) sendMessage(chatId, "Нет заявок на проверку.");
+                queue.forEach(request -> sendBankReview(chatId, request));
+            }
             case "/admin_payments" -> {
-                if (chatId > 0 && isAdmin(chatId)) sendMessage(chatId, stars.summary());
+                if (chatId > 0 && isAdmin(chatId)) {
+                    sendMessage(chatId, stars.summary());
+                    stars.pending(0).forEach(request -> sendStarReview(chatId, request));
+                }
             }
             case "/admin_payreply" -> {
                 if (chatId <= 0 || !isAdmin(chatId)) return;
@@ -592,6 +612,57 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         sendFilterEditFieldsMenu(chatId);
     }
 
+    private void sendStarReview(long admin, StarPayments.Review request) {
+        sendMessage(admin, "Получено 350 ⭐ · №" + request.id() + " · ID " + request.chat(),
+                PremiumAccess.button("✅ Активировать Premium +30 дней", "stars:approve:" + request.id()));
+    }
+
+    private void sendBankReview(long admin, BankPayments.Request request) {
+        var keyboard = PremiumAccess.button("✅ Подтвердить", "bank:yes:" + request.id());
+        var rows = new java.util.ArrayList<>(keyboard.getKeyboard());
+        rows.addAll(PremiumAccess.button("❌ Отклонить", "bank:no:" + request.id()).getKeyboard());
+        sendMessage(admin, "Сверьте поступление в банке • " + request.amount() + " Kč\nVS " + request.id()
+                + "\nChat ID " + request.chat() + " • Premium +" + request.days() + " дней",
+                InlineKeyboardMarkup.builder().keyboard(rows).build());
+    }
+
+    private void handleBank(long chat, String data) {
+        var copy = BankPayments.copy(lang(chat));
+        if (data.matches("bank:(yes|no):[0-9]{1,10}")) {
+            if (!isAdmin(chat)) return;
+            boolean approve = data.startsWith("bank:yes:");
+            var result = bank.review(chat, Long.parseLong(data.split(":")[2]), approve);
+            if (result == null) {
+                sendMessage(chat, "Заявка уже обработана или подписчик не найден.");
+                return;
+            }
+            sendMessage(chat, "VS " + result.id() + (approve ? " подтверждён" : " отклонён"));
+            var target = BankPayments.copy(lang(result.chat()));
+            sendMessage(result.chat(), (approve ? target.approved() : target.rejected()) + " VS " + result.id());
+            return;
+        }
+        if (data.matches("bank:paid:[0-9]{1,10}")) {
+            var request = bank.submit(chat, Long.parseLong(data.split(":")[2]));
+            if (request == null) {
+                sendMessage(chat, "/premium · /paysupport");
+                return;
+            }
+            sendMessage(chat, copy.pending() + " VS " + request.id());
+            adminChatIds.stream().filter(id -> id > 0).forEach(id -> sendBankReview(id, request));
+            return;
+        }
+        if (!bankEnabled || adminChatIds.stream().noneMatch(id -> id > 0) || !data.equals("bank:open")) {
+            sendMessage(chat, "/premium · /paysupport");
+            return;
+        }
+        var request = bank.open(chat);
+        if (request == null) sendMessage(chat, "/start · /paysupport");
+        else if ("PENDING".equals(request.status())) sendMessage(chat, copy.pending() + " VS " + request.id());
+        else sendMessage(chat, "AutoCZ Premium\n" + copy.instructions() + "\n\n" + bank.accounts()
+                + "\nVariabilní symbol (VS) " + request.id() + "\n/paysupport",
+                PremiumAccess.button(copy.paid(), "bank:paid:" + request.id()));
+    }
+
     private void handleCallback(Update update) throws Exception {
         String data = botInputParser.callbackData(update.getCallbackQuery().getData());
         Long chatId = update.getCallbackQuery().getMessage().getChatId();
@@ -599,7 +670,25 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         String callbackId = update.getCallbackQuery().getId();
 
         answerCallback(callbackId);
+        if (data.matches("stars:approve:[0-9]{1,18}")) {
+            if (chatId <= 0 || !isAdmin(chatId) || !chatId.equals(update.getCallbackQuery().getFrom().getId())) return;
+            Long target = stars.approve(chatId, Long.parseLong(data.split(":")[2]));
+            if (target == null) sendMessage(chatId, "Платёж уже обработан, возвращён или подписчик не найден.");
+            else {
+                sendMessage(chatId, "Premium +30 дней · ID " + target);
+                sendMessage(target, BankPayments.copy(lang(target)).approved());
+            }
+            return;
+        }
+        if (data != null && data.startsWith("bank:")) {
+            if (chatId > 0 && chatId.equals(update.getCallbackQuery().getFrom().getId())) handleBank(chatId, data);
+            return;
+        }
         if (chatId > 0 && "premium:stars".equals(data) && chatId.equals(update.getCallbackQuery().getFrom().getId())) {
+            if (!stars.pending(chatId).isEmpty()) {
+                sendMessage(chatId, BankPayments.copy(lang(chatId)).pending() + "\n/paysupport");
+                return;
+            }
             if (adminChatIds.stream().noneMatch(id -> id > 0)) {
                 sendMessage(chatId, "⚠️ AutoCZ Premium · ⏸");
                 return;
@@ -3428,6 +3517,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 + "- /admin_picks — заявки на підбір авто\n"
                 + "- /admin_premium — статистика Premium\n"
                 + "- /admin_payments — платежі Stars\n"
+                + "- /admin_bank — перевірити перекази (до 10)\n"
                 + "- /admin_premium ID дні — надати Premium (0 — скасувати)\n"
                 + "- /admin_owner_list — останні оголошення користувачів\n"
                 + "- /admin_incomplete — авто з неповними даними фільтрів";

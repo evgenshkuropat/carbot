@@ -40,7 +40,7 @@ public class PremiumAccess {
     }
 
     // Called within CarSelection.handle's transaction. Lock even before the first grant exists.
-    private boolean subscriber(long chat) {
+    boolean subscriber(long chat) {
         return !db.queryForList("SELECT chat_id FROM telegram_subscribers WHERE chat_id=? FOR UPDATE", Long.class, chat).isEmpty();
     }
 
@@ -56,7 +56,7 @@ public class PremiumAccess {
                 .stream().findFirst().orElse(null);
     }
 
-    void show(long chat, String lang, boolean activate) {
+    void show(long chat, String lang, boolean activate, boolean bankEnabled) {
         if (!subscriber(chat)) {
             telegram.sendText(chat, MENU + "\n/start", null);
             return;
@@ -84,6 +84,7 @@ public class PremiumAccess {
         var rows = new java.util.ArrayList<InlineKeyboardRow>();
         if (keyboard != null) rows.addAll(keyboard.getKeyboard());
         rows.addAll(button(StarPayments.offer(lang), "premium:stars").getKeyboard());
+        if (bankEnabled) rows.addAll(button(BankPayments.copy(lang).offer(), "bank:open").getKeyboard());
         keyboard = InlineKeyboardMarkup.builder().keyboard(rows).build();
         String tracking = switch (lang) {
             case "ru" -> "В избранном доступна история цен. Сообщим, когда заметим снижение цены.";
@@ -109,7 +110,7 @@ public class PremiumAccess {
                 """, chat);
     }
 
-    private InlineKeyboardMarkup button(String text, String action) {
+    static InlineKeyboardMarkup button(String text, String action) {
         var row = new InlineKeyboardRow();
         row.add(InlineKeyboardButton.builder().text(text).callbackData(action).build());
         return InlineKeyboardMarkup.builder().keyboard(List.of(row)).build();

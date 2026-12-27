@@ -65,7 +65,7 @@ public class CarSelection {
         List<Long> staff = admins.stream().filter(id -> id > 0).toList();
         if (text.equals(PremiumAccess.MENU) || parts[0].equals("/premium") || parts[0].equals("/trial")
                 || !premium.activeForUpdate(chat)) {
-            premium.show(chat, lang, text.equals("/trial"));
+            premium.show(chat, lang, text.equals("/trial"), bankEnabled && admins.stream().anyMatch(id -> id > 0));
             return;
         }
         List<Request> open = pending("AND chat_id=?", chat);
@@ -144,4 +144,6 @@ public class CarSelection {
     private boolean send(long chat, String text) {
         return telegram.sendText(chat, text, null);
     }
+    @org.springframework.beans.factory.annotation.Value("${premium.bank.enabled:true}")
+    private boolean bankEnabled;
 }
