@@ -5,6 +5,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -16,22 +17,30 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKe
 public class TrialSurvey {
     private final JdbcTemplate db;
     private final TelegramDeliveryService telegram;
+    private final boolean bankAvailable;
 
-    public TrialSurvey(JdbcTemplate db, TelegramDeliveryService telegram) {
+    public TrialSurvey(JdbcTemplate db, TelegramDeliveryService telegram, BankPayments bank,
+                       @Value("${premium.bank.enabled:true}") boolean bankEnabled) {
         this.db = db;
         this.telegram = telegram;
+        this.bankAvailable = bankEnabled && !bank.methods().isEmpty();
     }
 
     private record Recipient(long chat, String lang, OffsetDateTime until) {}
 
-    @Scheduled(initialDelay = 60000, fixedDelay = 900000)
+    @Scheduled(scheduler = "trialScheduler", initialDelay = 10000, fixedDelay = 30000)
     public void run() {
-        var now = OffsetDateTime.now(ZoneOffset.UTC);
-        sendDue("benefit", now, 6);
-        sendDue("reason", now, 8);
+        runAt(OffsetDateTime.now(ZoneOffset.UTC));
     }
 
-    private void sendDue(String question, OffsetDateTime now, int day) {
+    void runAt(OffsetDateTime now) {
+        // Allow delivery retries without sending a stale offer just before the exit survey.
+        sendDue("expiry", now, now.minusHours(3), now);
+        sendDue("benefit", now, now, now.plusDays(1));
+        sendDue("reason", now, now.minusDays(2), now.minusDays(1));
+    }
+
+    private void sendDue(String question, OffsetDateTime now, OffsetDateTime after, OffsetDateTime through) {
         var retry = now.minusHours(1);
         var recipients = db.query("""
                 SELECT p.chat_id, COALESCE(NULLIF(f.language_code,''),'cs'),p.premium_until
@@ -39,39 +48,80 @@ public class TrialSurvey {
                 LEFT JOIN user_filters f ON f.chat_id=p.chat_id AND f.filter_slot=1
                 LEFT JOIN premium_surveys q ON q.chat_id=p.chat_id AND q.question=?
                 WHERE p.chat_id>0 AND NOT s.notifications_paused AND p.is_trial
-                  AND p.trial_started_at>? AND p.trial_started_at<=?
-                  AND ((?='benefit' AND p.premium_until>?) OR (?='reason' AND p.premium_until<=?))
+                  AND p.trial_started_at IS NOT NULL AND p.premium_until>? AND p.premium_until<=?
                   AND (q.chat_id IS NULL OR (q.sent_at IS NULL AND q.attempts<3 AND q.attempted_at<?))
                   AND NOT EXISTS (SELECT 1 FROM premium_bank_requests b WHERE b.chat_id=p.chat_id AND b.status='PENDING')
                   AND NOT EXISTS (SELECT 1 FROM premium_star_payments x WHERE x.chat_id=p.chat_id
                                   AND x.granted_until IS NULL AND x.refunded_at IS NULL)
-                ORDER BY p.trial_started_at LIMIT 50
-                """, (r,i) -> new Recipient(r.getLong(1),r.getString(2),r.getObject(3,OffsetDateTime.class)), question, now.minusDays(day+1),
-                now.minusDays(day), question, now, question, now, retry);
+                ORDER BY p.premium_until LIMIT 50
+                """, (r,i) -> new Recipient(r.getLong(1),r.getString(2),r.getObject(3,OffsetDateTime.class)),
+                question, after, through, retry);
         for (var user : recipients) {
             try {
                 if (!claim(user.chat(), question, now, retry)) continue;
-                String[] choices = options(question, user.lang());
-                var rows = new ArrayList<InlineKeyboardRow>();
-                for (int i=0; i<choices.length; i++) {
-                    rows.addAll(PremiumAccess.button(choices[i], "survey:" + question + ":" + i).getKeyboard());
-                }
-                rows.add(BotActions.row(PremiumAccess.BUTTON, "filter_premium"));
-                String text = prompt(question, user.lang());
-                if (question.equals("benefit")) {
-                    text += "\n\n📅 " + BotActions.label(user.lang(), "Доступ до ", "Доступ до ", "Přístup do ", "Access until ")
-                            + PremiumAccess.DATE.format(user.until()) + "\n" + BotActions.label(user.lang(),
-                            "Без автопродления. Затем останется фильтр №1.", "Без автопродовження. Далі діятиме фільтр №1.",
-                            "Bez automatického prodloužení. Poté zůstane filtr č. 1.", "No automatic renewal. Only filter #1 stays active afterwards.");
-                }
-                if (telegram.sendText(user.chat(), text,
-                        InlineKeyboardMarkup.builder().keyboard(rows).build())) {
+                if (question.equals("expiry") ? sendExpiry(user) : sendSurvey(user, question)) {
                     db.update("UPDATE premium_surveys SET sent_at=? WHERE chat_id=? AND question=?", now, user.chat(), question);
                 }
             } catch (RuntimeException e) {
-                LoggerFactory.getLogger(getClass()).warn("Trial survey delivery failed", e);
+                LoggerFactory.getLogger(getClass()).warn("Trial message delivery failed: {}", question, e);
             }
         }
+    }
+
+    private boolean sendExpiry(Recipient user) {
+        String lang = user.lang();
+        String intro = switch (lang) {
+            case "ru" -> """
+                    💎 Пробный период Premium завершился
+
+                    Спасибо, что попробовали AutoCZ Premium! ❤️
+                    Бот остаётся бесплатным с одним фильтром — №1.
+
+                    Продлите Premium, чтобы снова пользоваться всеми возможностями:""";
+            case "uk" -> """
+                    💎 Ваш пробний період Premium завершився
+
+                    Дякуємо, що спробували AutoCZ Premium! ❤️
+                    Ви й надалі можете користуватися ботом безкоштовно з одним фільтром — №1.
+
+                    Продовжте Premium, щоб знову користуватися всіма можливостями:""";
+            case "cs" -> """
+                    💎 Zkušební doba Premium skončila
+
+                    Děkujeme, že jste vyzkoušeli AutoCZ Premium! ❤️
+                    Bota můžete dál používat zdarma s jedním filtrem (č. 1).
+
+                    Obnovte si Premium a získejte zpět všechny výhody:""";
+            default -> """
+                    💎 Your Premium trial has ended
+
+                    Thanks for trying AutoCZ Premium! ❤️
+                    You can keep using the bot for free with filter #1.
+
+                    Renew Premium to get these benefits back:""";
+        };
+        String text = intro + "\n\n" + PremiumAccess.benefits(lang) + "\n\n💳 " + PremiumAccess.price(lang, bankAvailable)
+                + BotActions.label(lang, " за 30 дней", " за 30 днів", " na 30 dní", " for 30 days");
+        String renew = "💎 " + BotActions.label(lang, "Продлить Premium", "Продовжити Premium", "Obnovit Premium", "Renew Premium");
+        return telegram.sendText(user.chat(), text,
+                BotActions.append(PremiumAccess.button(renew, "premium:pay"), BotActions.home(lang)));
+    }
+
+    private boolean sendSurvey(Recipient user, String question) {
+        String[] choices = options(question, user.lang());
+        var rows = new ArrayList<InlineKeyboardRow>();
+        for (int i=0; i<choices.length; i++) {
+            rows.addAll(PremiumAccess.button(choices[i], "survey:" + question + ":" + i).getKeyboard());
+        }
+        rows.add(BotActions.row(PremiumAccess.BUTTON, "filter_premium"));
+        String text = prompt(question, user.lang());
+        if (question.equals("benefit")) {
+            text += "\n\n📅 " + BotActions.label(user.lang(), "Доступ до ", "Доступ до ", "Přístup do ", "Access until ")
+                    + PremiumAccess.DATE.format(user.until()) + "\n" + BotActions.label(user.lang(),
+                    "Без автопродления. Затем останется фильтр №1.", "Без автопродовження. Далі діятиме фільтр №1.",
+                    "Bez automatického prodloužení. Poté zůstane filtr č. 1.", "No automatic renewal. Only filter #1 stays active afterwards.");
+        }
+        return telegram.sendText(user.chat(), text, InlineKeyboardMarkup.builder().keyboard(rows).build());
     }
 
     private boolean claim(long chat, String question, OffsetDateTime now, OffsetDateTime retry) {

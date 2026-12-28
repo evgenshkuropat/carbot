@@ -67,7 +67,6 @@ class PremiumFlowTest {
                 return true;
             }
         };
-        survey = new TrialSurvey(db, delivery);
         var filters = mock(UserFilterService.class);
 
         profile.setLanguageCode("ru");
@@ -75,12 +74,14 @@ class PremiumFlowTest {
         ukrainian.setLanguageCode("uk");
         when(filters.primary(anyLong())).thenAnswer(call -> Long.valueOf(43).equals(call.getArgument(0)) ? ukrainian : profile);
         var premium = new PremiumAccess(db, delivery);
+        var bank = new BankPayments(db, premium, "test/0800", "test/5500",
+                "https://example.org/privat", "https://example.org/paypal", "https://example.org/revolut");
+        survey = new TrialSurvey(db, delivery, bank, true);
         var selection = new CarSelection(db, delivery, premium, filters);
         ReflectionTestUtils.setField(selection, "bankEnabled", true);
         bot = new CarTelegramBot("test", mock(TelegramClient.class), new BotInputParser(), null, null,
                 delivery, states, filters, null, null, null, null, null, null, null, null, null, listings,
-                new CarBotKeyboardFactory(new MessageService(), "", "", "", ""), selection, new StarPayments(db, premium), new BankPayments(db, premium, "test/0800", "test/5500",
-                        "https://example.org/privat", "https://example.org/paypal", "https://example.org/revolut"),
+                new CarBotKeyboardFactory(new MessageService(), "", "", "", ""), selection, new StarPayments(db, premium), bank,
                 new PremiumAnalytics(db), survey, new PremiumAnnouncement(db, delivery, Runnable::run),
                 new MessageService(), "", "99");
         ReflectionTestUtils.setField(bot, "bankEnabled", true);
@@ -106,6 +107,66 @@ class PremiumFlowTest {
         var start = OffsetDateTime.now().minusHours(hoursAgo);
         db.update("INSERT INTO premium_access(chat_id,trial_started_at,premium_until,is_trial) VALUES (?,?,?,TRUE)",
                 chat, start, start.plusDays(7));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "ru,Пробный период Premium завершился,Продлить Premium,Главное меню",
+            "uk,Ваш пробний період Premium завершився,Продовжити Premium,Головне меню",
+            "cs,Zkušební doba Premium skončila,Obnovit Premium,Hlavní nabídka",
+            "en,Your Premium trial has ended,Renew Premium,Main menu"
+    })
+    void expiryOfferOnceThenSurveyAfter24Hours(String lang, String title, String renew, String home) {
+        profile.setLanguageCode(lang);
+        db.update("UPDATE user_filters SET language_code=? WHERE chat_id=42", lang);
+        trial(42, 168);
+        var end = until();
+        survey.runAt(end.minusSeconds(1));
+        assertTrue(buttons.get(42L).contains("survey:benefit:0"));
+        survey.runAt(end);
+        String text = messages.get(42L);
+        assertTrue(text.contains(title));
+        assertTrue(text.contains("99 Kč") && text.contains("350 ⭐"));
+        assertEquals(List.of("premium:pay", "nav:start"), buttons.get(42L));
+        assertEquals(List.of("💎 " + renew, "🏠 " + home),
+                keyboards.get(42L).getKeyboard().stream().map(row -> row.get(0).getText()).toList());
+        click(42, buttons.get(42L).get(0));
+        assertTrue(buttons.get(42L).contains("premium:stars"));
+        messages.clear();
+        survey.runAt(end.plusSeconds(30));
+        survey.runAt(end.plusHours(24).minusSeconds(1));
+        assertTrue(messages.isEmpty());
+        survey.runAt(end.plusHours(24));
+        assertTrue(messages.containsKey(42L));
+        assertTrue(buttons.get(42L).contains("survey:reason:0"));
+        messages.clear();
+        survey.runAt(end.plusHours(25));
+        assertTrue(messages.isEmpty());
+    }
+
+    @Test void expirySkipsPausedPaidAndPendingAndRetriesFailedDelivery() {
+        trial(42, 168);
+        trial(43, 168);
+        var now = OffsetDateTime.now();
+        db.update("UPDATE telegram_subscribers SET notifications_paused=TRUE WHERE chat_id=42");
+        db.update("INSERT INTO premium_bank_requests(chat_id,status) VALUES(43,'PENDING')");
+        survey.runAt(now);
+        assertTrue(messages.isEmpty());
+        db.update("UPDATE telegram_subscribers SET notifications_paused=FALSE");
+        db.update("UPDATE premium_bank_requests SET status='APPROVED'");
+        db.update("UPDATE premium_access SET is_trial=FALSE WHERE chat_id=43");
+        db.update("INSERT INTO premium_star_payments(chat_id,charge_id,stars) VALUES(42,'pending',350)");
+        survey.runAt(now.plusMinutes(1));
+        assertTrue(messages.isEmpty());
+        db.update("UPDATE premium_star_payments SET refunded_at=CURRENT_TIMESTAMP");
+        failDelivery = true;
+        survey.runAt(now.plusMinutes(2));
+        failDelivery = false;
+        survey.runAt(now.plusMinutes(3));
+        assertTrue(messages.isEmpty());
+        survey.runAt(now.plusMinutes(63));
+        assertEquals(Set.of(42L), messages.keySet());
+        assertTrue(messages.get(42L).contains("завершился"));
     }
 
     @Test void surveysArePrivateDeduplicatedAndVisibleInAdminStats() {

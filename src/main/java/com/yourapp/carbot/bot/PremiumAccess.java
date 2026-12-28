@@ -28,7 +28,11 @@ public class PremiumAccess {
         this.telegram = telegram;
     }
 
-    private static String benefits(String lang) {
+    static String price(String lang, boolean bankEnabled) {
+        return (bankEnabled ? "99 Kč " + label(lang, "или", "або", "nebo", "or") + " " : "") + StarPayments.PRICE + " ⭐";
+    }
+
+    static String benefits(String lang) {
         return switch (lang) {
             case "ru" -> """
                     🔍 До 5 независимых поисков вместо одного. Сравнивайте марки, города и бюджеты.
@@ -97,7 +101,7 @@ public class PremiumAccess {
         PremiumAccount account = PremiumAccount.load(db, chat, active);
         var rows = new java.util.ArrayList<InlineKeyboardRow>();
         String period = label(lang, "30 дней", "30 днів", "30 dní", "30 days");
-        String price = (bankEnabled ? "99 Kč " + label(lang, "или", "або", "nebo", "or") + " " : "") + StarPayments.PRICE + " ⭐";
+        String price = price(lang, bankEnabled);
         String text;
         if (active) {
             String expiry = label(lang, "Действует до ", "Діє до ", "Platí do ", "Valid until ") + DATE.format(access.until());
