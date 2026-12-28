@@ -16,6 +16,77 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class FavoritePriceRefreshTest {
     @Test
+    void blockedSourceDoesNotStarveOtherSitesInLargeQueue() {
+        var ds = new DriverManagerDataSource("jdbc:h2:mem:backlog;MODE=PostgreSQL;DB_CLOSE_DELAY=-1");
+        var db = new JdbcTemplate(ds);
+        db.execute("CREATE TABLE cars(id BIGINT PRIMARY KEY, source TEXT, price_value INT, price TEXT, url TEXT, listing_status TEXT)");
+        db.execute("CREATE TABLE favorite_cars(chat_id BIGINT, car_id BIGINT)");
+        db.execute("CREATE TABLE telegram_subscribers(chat_id BIGINT PRIMARY KEY)");
+        db.execute("CREATE TABLE premium_access(chat_id BIGINT PRIMARY KEY, premium_until TIMESTAMP WITH TIME ZONE)");
+        db.execute("INSERT INTO telegram_subscribers VALUES (1)");
+        db.update("INSERT INTO premium_access VALUES(1,?)", OffsetDateTime.now().plusDays(1));
+        for (String file : List.of("V5__favorite_price_history", "V15__listing_checks")) {
+            new ResourceDatabasePopulator(new ClassPathResource("db/migration/" + file + ".sql")).execute(ds);
+        }
+        for (int id = 1; id <= 100; id++) {
+            db.update("INSERT INTO cars(id,source,price_value,url,listing_status) VALUES (?,?,200000,?,'ACTIVE')",
+                    id, id < 100 ? "SBAZAR" : "SAUTO", "https://example.test/" + id);
+            db.update("INSERT INTO favorite_cars VALUES (1,?)", id);
+        }
+        var called = new ArrayList<String>();
+        var reader = new FavoritePriceReader(null) {
+            @Override
+            Integer read(String source, String url) throws java.io.IOException {
+                called.add(source);
+                if (source.equals("SBAZAR")) throw new Blocked();
+                return 180000;
+            }
+        };
+        var task = new FavoritePriceRefresh(db, reader, new FavoritePriceHistory(db),
+                org.mockito.Mockito.mock(FavoritePriceAlerts.class), null, new ListingChecks(db));
+        task.refresh();
+        assertEquals(List.of("SBAZAR", "SAUTO"), called);
+        assertEquals(180000, db.queryForObject("SELECT price_value FROM cars WHERE id=100", Integer.class));
+        assertEquals(99, db.queryForObject("SELECT COUNT(*) FROM cars WHERE price_value=200000", Integer.class));
+    }
+
+    @Test
+    void checksOldSearchHitsOnceAndRequiresTwoSeparatedRemovalResponses() {
+        var ds = new DriverManagerDataSource("jdbc:h2:mem:availability;MODE=PostgreSQL;DB_CLOSE_DELAY=-1");
+        var db = new JdbcTemplate(ds);
+        db.execute("CREATE TABLE cars(id BIGINT PRIMARY KEY, listing_status TEXT, url TEXT)");
+        String url = "https://www.sbazar.cz/inzerat/123-golf";
+        db.update("INSERT INTO cars VALUES (1,'ACTIVE',?)", url);
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V15__listing_checks.sql")).execute(ds);
+        var checks = new ListingChecks(db);
+        var car = org.mockito.Mockito.mock(com.yourapp.carbot.entity.CarEntity.class);
+        org.mockito.Mockito.when(car.getId()).thenReturn(1L);
+        org.mockito.Mockito.when(car.getSource()).thenReturn("SBAZAR");
+        org.mockito.Mockito.when(car.getUrl()).thenReturn(url);
+        org.mockito.Mockito.when(car.getCreatedAt()).thenReturn(java.time.LocalDateTime.now());
+        checks.request(List.of(car));
+        assertEquals(0, db.queryForObject("SELECT count(*) FROM listing_checks", Integer.class));
+        org.mockito.Mockito.when(car.getCreatedAt()).thenReturn(java.time.LocalDateTime.now().minusDays(2));
+        checks.request(List.of(car));
+        checks.request(List.of(car));
+        assertEquals(1, db.queryForObject("SELECT count(*) FROM listing_checks", Integer.class));
+        checks.record(1, url, ListingChecks.Result.MISSING);
+        checks.record(1, url, ListingChecks.Result.MISSING);
+        assertEquals("ACTIVE", db.queryForObject("SELECT listing_status FROM cars", String.class));
+        assertTrue(db.queryForObject("SELECT requested_at>CURRENT_TIMESTAMP FROM listing_checks", Boolean.class));
+        checks.record(1, url, ListingChecks.Result.VERIFIED);
+        assertNull(db.queryForObject("SELECT missing_since FROM cars", java.sql.Timestamp.class));
+        checks.request(List.of(car));
+        assertNull(db.queryForObject("SELECT requested_at FROM listing_checks", OffsetDateTime.class));
+        db.update("UPDATE cars SET missing_since=?", java.time.LocalDateTime.now().minusHours(7));
+        checks.record(1, url, ListingChecks.Result.UNKNOWN);
+        assertEquals("ACTIVE", db.queryForObject("SELECT listing_status FROM cars", String.class));
+        checks.record(1, url, ListingChecks.Result.MISSING);
+        assertEquals("EXPIRED", db.queryForObject("SELECT listing_status FROM cars", String.class));
+        assertNull(db.queryForObject("SELECT requested_at FROM listing_checks", OffsetDateTime.class));
+    }
+
+    @Test
     void checksListingUrlsAndPrices() {
         assertEquals(499000, FavoritePriceReader.extract("TOYOTA_PROVERENE", Jsoup.parse(
                 "<title>Corolla – 499 000 Kč s DPH</title>")));
@@ -48,7 +119,7 @@ class FavoritePriceRefreshTest {
         db.execute("INSERT INTO telegram_subscribers(chat_id) VALUES(1),(2),(3)");
         db.execute("INSERT INTO cars VALUES(10,'SBAZAR',300000,'300000 Kč','Golf','https://www.sbazar.cz/inzerat/123-golf','ACTIVE')");
         db.execute("INSERT INTO favorite_cars VALUES(11,1,10),(12,2,10),(13,3,10)");
-        for (String file : List.of("V2__premium_car_selection", "V3__premium_access","V4__favorite_price_tracking","V5__favorite_price_history")) {
+        for (String file : List.of("V2__premium_car_selection", "V3__premium_access","V4__favorite_price_tracking","V5__favorite_price_history","V15__listing_checks")) {
             new ResourceDatabasePopulator(new ClassPathResource("db/migration/" + file + ".sql")).execute(ds);
         }
         var delivery = new TelegramDeliveryService(null, null) {
@@ -68,7 +139,7 @@ class FavoritePriceRefreshTest {
         };
         var history = new FavoritePriceHistory(db);
         var task = new FavoritePriceRefresh(db, reader, history, new FavoritePriceAlerts(db, delivery,
-                org.mockito.Mockito.mock(com.yourapp.carbot.bot.PremiumAnalytics.class)), null);
+                org.mockito.Mockito.mock(com.yourapp.carbot.bot.PremiumAnalytics.class)), null, new ListingChecks(db));
         task.refresh();
         assertEquals(0, reader.calls);
         var until = OffsetDateTime.now().plusDays(1);

@@ -71,6 +71,27 @@ class DatabaseWorkflowIntegrationTest {
     }
 
     @Test
+    void linkStatsCoverLastOutcomeAndRediscoveredListingsReturnToSearch() {
+        db.execute("CREATE TABLE IF NOT EXISTS listing_checks(car_id BIGINT PRIMARY KEY, attempted_at TIMESTAMP WITH TIME ZONE, outcome VARCHAR(16))");
+        var car = new CarEntity("SAUTO", "Golf", "250000", 250000, "Praha",
+                "https://example.test/returned", null, LocalDateTime.now(),
+                "VOLKSWAGEN", 2020, 80000, "PETROL", "AUTOMATIC", "WAGON");
+        car.setListingStatus("EXPIRED");
+        carRepository.saveAndFlush(car);
+        db.update("INSERT INTO listing_checks VALUES (?,CURRENT_TIMESTAMP,'MISSING')", car.getId());
+        var summary = carRepository.linkSummary(java.time.OffsetDateTime.now().minusHours(24)).get(0);
+        assertThat(summary.getSource()).isEqualTo("SAUTO");
+        assertThat(summary.getTotal()).isOne();
+        assertThat(summary.getExpired()).isOne();
+        assertThat(summary.getVerified()).isZero();
+        assertThat(car.confirmImportedListing()).isTrue();
+        assertThat(car.getListingStatus()).isEqualTo("ACTIVE");
+        car.setListingStatus("REJECTED");
+        assertThat(car.confirmImportedListing()).isFalse();
+        assertThat(car.getListingStatus()).isEqualTo("REJECTED");
+    }
+
+    @Test
     void searchCursorHandlesTiesAndExcludesUnknownNumericFields() {
         var time = LocalDateTime.now().withNano(0);
         for (int i = 0; i < 5; i++) {

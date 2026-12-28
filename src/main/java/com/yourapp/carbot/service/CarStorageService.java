@@ -120,6 +120,7 @@ public class CarStorageService {
 
             if (existing != null) {
                 boolean changed = enrichExisting(existing, car, priceValue);
+                changed |= existing.confirmImportedListing();
 
                 if (changed) {
                     try {

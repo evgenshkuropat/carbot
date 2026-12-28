@@ -144,6 +144,21 @@ public interface CarRepository extends JpaRepository<CarEntity, Long> {
             """)
     List<SourceCount> countCarsBySourceAfter(@Param("dateTime") LocalDateTime dateTime);
 
+    @Query(value = """
+            SELECT c.source AS source, count(*) AS total,
+                   sum(case when l.outcome='VERIFIED' then 1 else 0 end) AS verified,
+                   sum(case when c.listing_status='EXPIRED' then 1 else 0 end) AS expired
+            FROM listing_checks l JOIN cars c ON c.id=l.car_id
+            WHERE l.attempted_at>=:since
+            GROUP BY c.source ORDER BY c.source
+            """, nativeQuery = true)
+    List<LinkSummary> linkSummary(@Param("since") java.time.OffsetDateTime since);
+
+    interface LinkSummary extends SourceCount {
+        long getVerified();
+        long getExpired();
+    }
+
     interface SourceCount {
         String getSource();
 

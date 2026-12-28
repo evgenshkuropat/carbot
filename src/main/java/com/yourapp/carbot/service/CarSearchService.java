@@ -24,13 +24,15 @@ public class CarSearchService {
     private static final Logger log = LoggerFactory.getLogger(CarSearchService.class);
     private static final int TIPCARS_SEARCH_MAX_AGE_DAYS = 14;
 
+    private final ListingChecks checks;
     private final CarRepository carRepository;
     private final UserFilterService userFilterService;
     private final CarFilterMatcher carFilterMatcher;
 
     public CarSearchService(CarRepository carRepository,
                             UserFilterService userFilterService,
-                            CarFilterMatcher carFilterMatcher) {
+                            CarFilterMatcher carFilterMatcher, ListingChecks checks) {
+        this.checks = checks;
         this.carRepository = carRepository;
         this.userFilterService = userFilterService;
         this.carFilterMatcher = carFilterMatcher;
@@ -58,6 +60,11 @@ public class CarSearchService {
             if (batch.size() < page.getPageSize()) break;
             cursor = batch.get(batch.size() - 1);
         } while (matched.size() < limit);
+        try {
+            checks.request(matched);
+        } catch (RuntimeException e) {
+            log.warn("Unable to enqueue listing checks", e);
+        }
         return matched;
     }
 

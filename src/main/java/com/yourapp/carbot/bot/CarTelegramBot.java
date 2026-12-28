@@ -3842,13 +3842,49 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         }
     }
 
+    private String parserQuality(LocalDateTime since) {
+        var groups = carRepository.findAllByListingStatusAndCreatedAtAfterOrderByCreatedAtDesc("ACTIVE", since)
+                .stream().filter(car -> car.getSource() != null && !"USER".equals(car.getSource()))
+                .collect(java.util.stream.Collectors.groupingBy(CarEntity::getSource, java.util.TreeMap::new,
+                        java.util.stream.Collectors.toList()));
+        var text = new StringBuilder("📊 Якість даних за 24 години\nНові активні авто з усіма полями / усього");
+        groups.forEach((source, cars) -> {
+            int complete = 0;
+            var missing = new java.util.TreeMap<String, Integer>();
+            for (var car : cars) {
+                var fields = missingFilterFields(car);
+                if (fields.isEmpty()) complete++;
+                fields.forEach(field -> missing.merge(field, 1, Integer::sum));
+            }
+            text.append("\n• ").append(formatAdminSource(source)).append(" — ").append(complete)
+                    .append("/").append(cars.size()).append(" (").append(Math.round(100.0 * complete / cars.size())).append("%)");
+            if (!missing.isEmpty()) {
+                text.append("\n  Бракує: ").append(missing.entrySet().stream()
+                        .map(e -> e.getKey() + " " + e.getValue()).collect(java.util.stream.Collectors.joining(", ")));
+            }
+        });
+        if (groups.isEmpty()) text.append("\nНемає нових авто");
+        var links = carRepository.linkSummary(java.time.OffsetDateTime.now().minusHours(24));
+        if (!links.isEmpty()) {
+            text.append("\n\n🔗 Остання перевірка кожного посилання за 24 год");
+            for (var row : links) {
+                text.append("\n• ").append(formatAdminSource(row.getSource())).append(" — перевірено ")
+                        .append(row.getTotal()).append(", з ціною ").append(row.getVerified())
+                        .append(", знято ").append(row.getExpired());
+            }
+        }
+        return text.toString();
+    }
+
     private void handleAdminIncomplete(Long chatId) {
         if (!isAdmin(chatId)) {
             sendMessage(chatId, "Доступ до адмін-панелі заборонено.");
             return;
         }
 
-        AdminDashboardService.IncompleteCars incomplete = adminDashboardService.incompleteFilterCars(LocalDateTime.now().minusHours(24));
+        var since = LocalDateTime.now().minusHours(24);
+        sendMessage(chatId, parserQuality(since));
+        AdminDashboardService.IncompleteCars incomplete = adminDashboardService.incompleteFilterCars(since);
         if (incomplete.cars().isEmpty()) {
             sendMessage(chatId, "✅ Авто з неповними даними фільтрів не знайдено.");
             return;

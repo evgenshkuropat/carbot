@@ -135,51 +135,76 @@ public class PremiumAnalytics {
                 + " / " + requests.values().stream().filter(n -> n>1).count()
                 + "\nАктивны / дошли до дня\n" + activity
                 + announcementResults(since, now, trials, buyers)
-                + expiryResults(since, now, payments)
+                + expiryResults(since, now, payments, days)
                 + "\n\nОпросы, отправленные за период"
                 + surveyResults("benefit", "Что понравилось", since)
                 + surveyResults("reason", "Почему не продлили", since);
     }
 
-    private String expiryResults(OffsetDateTime since, OffsetDateTime now, List<Payment> payments) {
-        record Reminder(long chat, OffsetDateTime sent, boolean tracked, OffsetDateTime click) {}
+    private String expiryResults(OffsetDateTime since, OffsetDateTime now, List<Payment> payments, int days) {
+        var closed = now.minusDays(7);
+        var from = days == 0 ? since : since.minusDays(7);
         var reminders = db.query("""
                 SELECT chat_id,sent_at,click_tracked,first_clicked_at FROM premium_surveys
                 WHERE question='expiry' AND sent_at BETWEEN ? AND ?
                 """, (r,i) -> new Reminder(r.getLong(1), r.getObject(2, OffsetDateTime.class),
-                r.getBoolean(3), r.getObject(4, OffsetDateTime.class)), since, now);
-        String header = "\n\n📊 Напоминание об окончании пробного Premium";
-        int sent = reminders.size();
-        if (sent == 0) return header + " · отправок не было";
+                r.getBoolean(3), r.getObject(4, OffsetDateTime.class)), from, now);
         Map<Long, List<Payment>> byChat = new HashMap<>();
         for (var p : payments) byChat.computeIfAbsent(p.chat(), k -> new ArrayList<>()).add(p);
-        int tracked = 0, clicks = 0, day = 0, three = 0, week = 0, viaClick = 0, withoutClick = 0, bank = 0;
-        long czk = 0, stars = 0;
+        var recent = new Conversion();
+        var completed = new Conversion();
         for (var r : reminders) {
-            if (r.tracked()) tracked++;
-            if (r.click() != null) clicks++;
-            // Count the first confirmed purchase by user action time, independent of review delays.
             var first = byChat.getOrDefault(r.chat(), List.of()).stream()
                     .filter(p -> !p.submitted().isBefore(r.sent()) && !p.submitted().isAfter(r.sent().plusDays(7))
                             && !p.submitted().isAfter(now))
                     .min(Comparator.comparing(Payment::submitted)).orElse(null);
-            if (first == null) continue;
+            if (!r.sent().isBefore(since)) recent.add(r, first);
+            if (!r.sent().isAfter(closed)) completed.add(r, first);
+        }
+        int failed = db.queryForObject("""
+                SELECT COUNT(*) FROM premium_surveys WHERE question='expiry' AND sent_at IS NULL
+                    AND attempts>=3 AND attempted_at BETWEEN ? AND ?
+                """, Integer.class, since, now);
+        return "\n\n📊 Напоминание об окончании пробного Premium"
+                + (failed == 0 ? "" : "\nНе доставлено после трёх попыток — " + failed)
+                + "\nПредварительно · отправки за выбранный период"
+                + (recent.sent == 0 ? " · отправок не было" : recent.summary() + "\nУже оплатили — " + ratio(recent.week, recent.sent))
+                + "\nИтог · отправки с " + (days == 0 ? "начала учёта" : from.toLocalDate()) + " по " + closed.toLocalDate() + " (UTC)"
+                + (completed.sent == 0 ? " · нет завершённых окон" : completed.summary()
+                + "\nЗа 24 ч — " + ratio(completed.day, completed.sent) + " · за 3 дня — " + ratio(completed.three, completed.sent)
+                + "\nКонверсия за 7 дней — " + ratio(completed.week, completed.sent)
+                + "\nИз них после нажатия — " + completed.viaClick + " · без нажатия — " + completed.withoutClick
+                + (completed.tracked == completed.sent ? "" : " · без отслеживания — " + (completed.week - completed.viaClick - completed.withoutClick))
+                + "\n🏦 Банк — " + completed.bank + " (" + completed.czk + " Kč) · ⭐ Stars — "
+                + (completed.week - completed.bank) + " (" + completed.stars + " ⭐)");
+    }
+
+    private record Reminder(long chat, OffsetDateTime sent, boolean tracked, OffsetDateTime click) {}
+
+    private static class Conversion {
+        int sent, tracked, clicks, day, three, week, viaClick, withoutClick, bank;
+        long czk, stars;
+
+        void add(Reminder r, Payment first) {
+            sent++;
+            if (r.tracked()) tracked++;
+            boolean clicked = r.tracked() && r.click() != null && !r.click().isBefore(r.sent())
+                    && !r.click().isAfter(r.sent().plusDays(7));
+            if (clicked) clicks++;
+            if (first == null) return;
             week++;
             if (!first.submitted().isAfter(r.sent().plusHours(24))) day++;
             if (!first.submitted().isAfter(r.sent().plusDays(3))) three++;
-            if (r.click() != null && !r.click().isAfter(first.submitted())) viaClick++;
+            if (clicked && !r.click().isAfter(first.submitted())) viaClick++;
             else if (r.tracked()) withoutClick++;
             if (first.stars()) stars += first.amount();
             else { bank++; czk += first.amount(); }
         }
-        return header + "\n📨 Отправлено — " + sent
-                + "\n👆 Нажали «Продолжить Premium» — " + ratio(clicks, tracked)
-                + "\nПервая подтверждённая оплата после отправки"
-                + "\nЗа 24 ч — " + ratio(day, sent) + " · за 3 дня — " + ratio(three, sent)
-                + "\nКонверсия за 7 дней — " + ratio(week, sent)
-                + "\nИз них после нажатия — " + viaClick + " · без нажатия — " + withoutClick
-                + (tracked == sent ? "" : " · без отслеживания — " + (week - viaClick - withoutClick))
-                + "\n🏦 Банк — " + bank + " (" + czk + " Kč) · ⭐ Stars — " + (week-bank) + " (" + stars + " ⭐)";
+
+        String summary() {
+            return "\n📨 Отправлено — " + sent
+                    + "\n👆 Нажали «Продолжить Premium» — " + ratio(clicks, tracked);
+        }
     }
 
     private static String ratio(int count, int total) {

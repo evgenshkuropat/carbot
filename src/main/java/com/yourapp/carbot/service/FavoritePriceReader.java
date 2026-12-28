@@ -38,6 +38,7 @@ public class FavoritePriceReader {
             if ("BAZOS".equals(source)) bazos.pauseAfterAccessBlock(url);
             throw new Blocked();
         }
+        if (response.statusCode() == 404 || response.statusCode() == 410) throw new Removed();
         if (response.statusCode() != 200) return null;
         Document doc = response.parse();
         if (doc.title().matches("(?i).*(access denied|forbidden|captcha|403 forbidden).*")) {
@@ -47,6 +48,7 @@ public class FavoritePriceReader {
         return extract(source, doc);
     }
 
+    static class Removed extends IOException {}
     static class Blocked extends IOException {}
 
     private static final Pattern PRICE = Pattern.compile(

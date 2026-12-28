@@ -11,7 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class CarSearchServiceTest {
 
-    private final CarSearchService service = new CarSearchService(null, null, null);
+    private final CarSearchService service = new CarSearchService(null, null, null, null);
 
     @Test
     void deduplicatesSameSearchResultWithDifferentUrls() throws Exception {

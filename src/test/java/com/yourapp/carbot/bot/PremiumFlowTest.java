@@ -154,8 +154,11 @@ class PremiumFlowTest {
         click(42, "premium:pay");
         click(46, "premium:renew_expiry");
         assertTrue(analytics.report(0).contains("Нажали «Продолжить Premium» — 0/4"));
+        db.update("UPDATE premium_surveys SET sent_at=? WHERE chat_id=42", OffsetDateTime.now().minusHours(1));
         click(42, "premium:renew_expiry");
         assertTrue(analytics.report(0).contains("Нажали «Продолжить Premium» — 1/4"));
+        db.update("UPDATE premium_surveys SET sent_at=? WHERE chat_id=42", sent);
+        assertTrue(analytics.report(0).contains("Нажали «Продолжить Premium» — 0/4")); // click on day nine
         db.update("UPDATE premium_surveys SET first_clicked_at=? WHERE chat_id=42", sent.plusHours(1));
         click(42, "premium:renew_expiry");
         click(43, "premium:renew_expiry");
@@ -177,6 +180,27 @@ class PremiumFlowTest {
         assertTrue(report.contains("Банк — 2 (198 Kč) · ⭐ Stars — 1 (350 ⭐)"));
         assertTrue(analytics.report(7).contains("отправок не было"));
         assertTrue(report.length() < 4096);
+    }
+
+    @Test void delayedExpiryAfterDowntimeAndClosedCohorts() {
+        trial(42, 168);
+        var end = until();
+        survey.runAt(end.plusHours(5));
+        assertTrue(buttons.get(42L).contains("premium:renew_expiry"));
+        messages.clear();
+        survey.runAt(end.plusHours(6));
+        assertTrue(messages.isEmpty());
+        var now = OffsetDateTime.now();
+        db.update("UPDATE premium_surveys SET sent_at=? WHERE chat_id=42", now.minusHours(1));
+        for (int days : List.of(2, 8, 15)) {
+            db.update("INSERT INTO premium_surveys(chat_id,question,attempted_at,sent_at) VALUES (?,'expiry',?,?)",
+                    days, now.minusDays(days), now.minusDays(days));
+        }
+        db.update("INSERT INTO premium_bank_requests(chat_id,status,reviewed_at) VALUES (8,'APPROVED',?)",
+                now.minusDays(7).minusHours(1));
+        var report = new PremiumAnalytics(db).report(7);
+        assertTrue(report.contains("Отправлено — 2"));
+        assertTrue(report.contains("Конверсия за 7 дней — 1/1 (100.0%)"), report);
     }
 
     @Test void expirySkipsPausedPaidAndPendingAndRetriesFailedDelivery() {

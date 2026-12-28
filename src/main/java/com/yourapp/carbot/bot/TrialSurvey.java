@@ -30,17 +30,22 @@ public class TrialSurvey {
 
     @Scheduled(scheduler = "trialScheduler", initialDelay = 10000, fixedDelay = 30000)
     public void run() {
-        runAt(OffsetDateTime.now(ZoneOffset.UTC));
+        runWithClock(java.time.Clock.systemUTC());
     }
 
     void runAt(OffsetDateTime now) {
-        // Allow delivery retries without sending a stale offer just before the exit survey.
-        sendDue("expiry", now, now.minusHours(3), now);
-        sendDue("benefit", now, now, now.plusDays(1));
-        sendDue("reason", now, now.minusDays(2), now.minusDays(1));
+        runWithClock(java.time.Clock.fixed(now.toInstant(), ZoneOffset.UTC));
     }
 
-    private void sendDue(String question, OffsetDateTime now, OffsetDateTime after, OffsetDateTime through) {
+    private void runWithClock(java.time.Clock clock) {
+        var now = OffsetDateTime.now(clock);
+        // Allow delivery retries without sending a stale offer just before the exit survey.
+        sendDue("expiry", now, now.minusHours(20), now, clock);
+        sendDue("benefit", now, now, now.plusDays(1), clock);
+        sendDue("reason", now, now.minusDays(2), now.minusDays(1), clock);
+    }
+
+    private void sendDue(String question, OffsetDateTime now, OffsetDateTime after, OffsetDateTime through, java.time.Clock clock) {
         var retry = now.minusHours(1);
         var recipients = db.query("""
                 SELECT p.chat_id, COALESCE(NULLIF(f.language_code,''),'cs'),p.premium_until
@@ -61,7 +66,7 @@ public class TrialSurvey {
                 if (!claim(user.chat(), question, now, retry)) continue;
                 if (question.equals("expiry") ? sendExpiry(user) : sendSurvey(user, question)) {
                     db.update("UPDATE premium_surveys SET sent_at=?, click_tracked=? WHERE chat_id=? AND question=?",
-                            now, question.equals("expiry"), user.chat(), question);
+                            OffsetDateTime.now(clock), question.equals("expiry"), user.chat(), question);
                 }
             } catch (RuntimeException e) {
                 LoggerFactory.getLogger(getClass()).warn("Trial message delivery failed: {}", question, e);

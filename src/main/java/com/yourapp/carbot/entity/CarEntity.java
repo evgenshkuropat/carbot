@@ -72,6 +72,16 @@ public class CarEntity {
     @Column(length = 50)
     private String listingStatus;
 
+    private LocalDateTime missingSince;
+
+    public boolean confirmImportedListing() {
+        boolean expired = "EXPIRED".equals(listingStatus);
+        boolean changed = expired || missingSince != null;
+        if (expired) listingStatus = "ACTIVE";
+        missingSince = null;
+        return changed;
+    }
+
     @Column(length = 1000)
     private String description;
 
