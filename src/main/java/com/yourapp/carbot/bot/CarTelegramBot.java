@@ -946,8 +946,11 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             }
             return;
         }
-        if ("premium:pay".equals(data)) {
-            if (chatId > 0 && chatId.equals(update.getCallbackQuery().getFrom().getId())) showPaymentMethods(chatId);
+        if ("premium:pay".equals(data) || "premium:renew_expiry".equals(data)) {
+            if (chatId > 0 && chatId.equals(update.getCallbackQuery().getFrom().getId())) {
+                if ("premium:renew_expiry".equals(data)) analytics.recordExpiryClick(chatId);
+                showPaymentMethods(chatId);
+            }
             return;
         }
         if (data != null && data.startsWith("bank:")) {

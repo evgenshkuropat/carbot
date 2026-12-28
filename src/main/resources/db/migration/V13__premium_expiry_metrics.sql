@@ -1,0 +1,2 @@
+ALTER TABLE premium_surveys ADD COLUMN click_tracked BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE premium_surveys ADD COLUMN first_clicked_at TIMESTAMP WITH TIME ZONE;

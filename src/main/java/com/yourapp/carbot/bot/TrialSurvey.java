@@ -60,7 +60,8 @@ public class TrialSurvey {
             try {
                 if (!claim(user.chat(), question, now, retry)) continue;
                 if (question.equals("expiry") ? sendExpiry(user) : sendSurvey(user, question)) {
-                    db.update("UPDATE premium_surveys SET sent_at=? WHERE chat_id=? AND question=?", now, user.chat(), question);
+                    db.update("UPDATE premium_surveys SET sent_at=?, click_tracked=? WHERE chat_id=? AND question=?",
+                            now, question.equals("expiry"), user.chat(), question);
                 }
             } catch (RuntimeException e) {
                 LoggerFactory.getLogger(getClass()).warn("Trial message delivery failed: {}", question, e);
@@ -104,7 +105,7 @@ public class TrialSurvey {
                 + BotActions.label(lang, " за 30 дней", " за 30 днів", " na 30 dní", " for 30 days");
         String renew = "💎 " + BotActions.label(lang, "Продлить Premium", "Продовжити Premium", "Obnovit Premium", "Renew Premium");
         return telegram.sendText(user.chat(), text,
-                BotActions.append(PremiumAccess.button(renew, "premium:pay"), BotActions.home(lang)));
+                BotActions.append(PremiumAccess.button(renew, "premium:renew_expiry"), BotActions.home(lang)));
     }
 
     private boolean sendSurvey(Recipient user, String question) {

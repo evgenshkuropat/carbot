@@ -40,7 +40,19 @@ public class PremiumAnalytics {
         }
     }
 
-    private record Payment(long chat, OffsetDateTime at, boolean stars) {}
+    private record Payment(long chat, OffsetDateTime at, boolean stars, OffsetDateTime submitted, int amount) {}
+
+    void recordExpiryClick(long chat) {
+        try {
+            db.update("""
+                    UPDATE premium_surveys SET first_clicked_at=CURRENT_TIMESTAMP
+                    WHERE question='expiry' AND chat_id=? AND click_tracked AND sent_at<=CURRENT_TIMESTAMP
+                      AND first_clicked_at IS NULL
+                    """, chat);
+        } catch (RuntimeException e) {
+            LoggerFactory.getLogger(PremiumAnalytics.class).warn("Failed to record Premium renewal click", e);
+        }
+    }
 
     String report(int days) {
         var now = OffsetDateTime.now(ZoneOffset.UTC);
@@ -50,10 +62,12 @@ public class PremiumAnalytics {
         db.query("SELECT chat_id,trial_started_at FROM premium_access WHERE trial_started_at>=?",
                 r -> { trials.put(r.getLong(1), r.getObject(2, OffsetDateTime.class)); }, since.minusDays(7));
         var payments = db.query("""
-                SELECT chat_id, reviewed_at, 0 FROM premium_bank_requests WHERE status='APPROVED' AND reviewed_at>=?
-                UNION ALL SELECT chat_id, COALESCE(reviewed_at,paid_at), 1 FROM premium_star_payments
+                SELECT chat_id, reviewed_at, 0, COALESCE(submitted_at,reviewed_at), amount_czk
+                FROM premium_bank_requests WHERE status='APPROVED' AND reviewed_at>=?
+                UNION ALL SELECT chat_id, COALESCE(reviewed_at,paid_at), 1, paid_at, stars FROM premium_star_payments
                 WHERE granted_until IS NOT NULL AND refunded_at IS NULL AND COALESCE(reviewed_at,paid_at)>=?
-                """, (r,i) -> new Payment(r.getLong(1), r.getObject(2, OffsetDateTime.class), r.getInt(3)==1),
+                """, (r,i) -> new Payment(r.getLong(1), r.getObject(2, OffsetDateTime.class), r.getInt(3)==1,
+                        r.getObject(4, OffsetDateTime.class), r.getInt(5)),
                 since.minusDays(7), since.minusDays(7));
         Set<Long> buyers = new HashSet<>();
         int bank = 0, stars = 0;
@@ -121,9 +135,51 @@ public class PremiumAnalytics {
                 + " / " + requests.values().stream().filter(n -> n>1).count()
                 + "\nАктивны / дошли до дня\n" + activity
                 + announcementResults(since, now, trials, buyers)
+                + expiryResults(since, now, payments)
                 + "\n\nОпросы, отправленные за период"
                 + surveyResults("benefit", "Что понравилось", since)
                 + surveyResults("reason", "Почему не продлили", since);
+    }
+
+    private String expiryResults(OffsetDateTime since, OffsetDateTime now, List<Payment> payments) {
+        record Reminder(long chat, OffsetDateTime sent, boolean tracked, OffsetDateTime click) {}
+        var reminders = db.query("""
+                SELECT chat_id,sent_at,click_tracked,first_clicked_at FROM premium_surveys
+                WHERE question='expiry' AND sent_at BETWEEN ? AND ?
+                """, (r,i) -> new Reminder(r.getLong(1), r.getObject(2, OffsetDateTime.class),
+                r.getBoolean(3), r.getObject(4, OffsetDateTime.class)), since, now);
+        String header = "\n\n📊 Напоминание об окончании пробного Premium";
+        int sent = reminders.size();
+        if (sent == 0) return header + " · отправок не было";
+        Map<Long, List<Payment>> byChat = new HashMap<>();
+        for (var p : payments) byChat.computeIfAbsent(p.chat(), k -> new ArrayList<>()).add(p);
+        int tracked = 0, clicks = 0, day = 0, three = 0, week = 0, viaClick = 0, withoutClick = 0, bank = 0;
+        long czk = 0, stars = 0;
+        for (var r : reminders) {
+            if (r.tracked()) tracked++;
+            if (r.click() != null) clicks++;
+            // Count the first confirmed purchase by user action time, independent of review delays.
+            var first = byChat.getOrDefault(r.chat(), List.of()).stream()
+                    .filter(p -> !p.submitted().isBefore(r.sent()) && !p.submitted().isAfter(r.sent().plusDays(7))
+                            && !p.submitted().isAfter(now))
+                    .min(Comparator.comparing(Payment::submitted)).orElse(null);
+            if (first == null) continue;
+            week++;
+            if (!first.submitted().isAfter(r.sent().plusHours(24))) day++;
+            if (!first.submitted().isAfter(r.sent().plusDays(3))) three++;
+            if (r.click() != null && !r.click().isAfter(first.submitted())) viaClick++;
+            else if (r.tracked()) withoutClick++;
+            if (first.stars()) stars += first.amount();
+            else { bank++; czk += first.amount(); }
+        }
+        return header + "\n📨 Отправлено — " + sent
+                + "\n👆 Нажали «Продолжить Premium» — " + ratio(clicks, tracked)
+                + "\nПервая подтверждённая оплата после отправки"
+                + "\nЗа 24 ч — " + ratio(day, sent) + " · за 3 дня — " + ratio(three, sent)
+                + "\nКонверсия за 7 дней — " + ratio(week, sent)
+                + "\nИз них после нажатия — " + viaClick + " · без нажатия — " + withoutClick
+                + (tracked == sent ? "" : " · без отслеживания — " + (week - viaClick - withoutClick))
+                + "\n🏦 Банк — " + bank + " (" + czk + " Kč) · ⭐ Stars — " + (week-bank) + " (" + stars + " ⭐)";
     }
 
     private static String ratio(int count, int total) {

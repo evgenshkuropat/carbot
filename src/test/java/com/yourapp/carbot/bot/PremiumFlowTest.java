@@ -53,7 +53,7 @@ class PremiumFlowTest {
         db.execute("CREATE TABLE favorite_cars(chat_id bigint, car_id bigint, tracked_price int)");
         for (String file : List.of("V2__premium_car_selection", "V3__premium_access", "V7__premium_stars",
                 "V8__premium_bank_requests", "V9__star_payment_review", "V10__premium_analytics", "V11__premium_announcement",
-                "V12__premium_announcement_metrics")) {
+                "V12__premium_announcement_metrics", "V13__premium_expiry_metrics")) {
             new ResourceDatabasePopulator(new ClassPathResource("db/migration/" + file + ".sql")).execute(ds);
         }
         var delivery = new TelegramDeliveryService(null, null) {
@@ -127,7 +127,7 @@ class PremiumFlowTest {
         String text = messages.get(42L);
         assertTrue(text.contains(title));
         assertTrue(text.contains("99 Kč") && text.contains("350 ⭐"));
-        assertEquals(List.of("premium:pay", "nav:start"), buttons.get(42L));
+        assertEquals(List.of("premium:renew_expiry", "nav:start"), buttons.get(42L));
         assertEquals(List.of("💎 " + renew, "🏠 " + home),
                 keyboards.get(42L).getKeyboard().stream().map(row -> row.get(0).getText()).toList());
         click(42, buttons.get(42L).get(0));
@@ -142,6 +142,41 @@ class PremiumFlowTest {
         messages.clear();
         survey.runAt(end.plusHours(25));
         assertTrue(messages.isEmpty());
+    }
+
+    @Test void renewalClicksAreUniqueAndPaymentsUseFirstConfirmedActionAfterDelivery() {
+        var sent = OffsetDateTime.now().minusDays(9).withNano(0);
+        for (long id=42; id<=46; id++) {
+            db.update("INSERT INTO premium_surveys(chat_id,question,attempted_at,sent_at,click_tracked) VALUES (?,'expiry',?,?,?)",
+                    id, sent, sent, id != 46);
+        }
+        var analytics = new PremiumAnalytics(db);
+        click(42, "premium:pay");
+        click(46, "premium:renew_expiry");
+        assertTrue(analytics.report(0).contains("Нажали «Продолжить Premium» — 0/4"));
+        click(42, "premium:renew_expiry");
+        assertTrue(analytics.report(0).contains("Нажали «Продолжить Premium» — 1/4"));
+        db.update("UPDATE premium_surveys SET first_clicked_at=? WHERE chat_id=42", sent.plusHours(1));
+        click(42, "premium:renew_expiry");
+        click(43, "premium:renew_expiry");
+        db.update("""
+                INSERT INTO premium_bank_requests(chat_id,status,submitted_at,reviewed_at)
+                VALUES (42,'APPROVED',?,CURRENT_TIMESTAMP),(42,'APPROVED',?,CURRENT_TIMESTAMP),
+                       (44,'APPROVED',?,CURRENT_TIMESTAMP),(45,'APPROVED',?,CURRENT_TIMESTAMP),
+                       (46,'APPROVED',?,CURRENT_TIMESTAMP),(45,'REJECTED',?,CURRENT_TIMESTAMP)
+                """, sent.plusHours(24), sent.plusHours(48), sent.plusHours(169), sent.minusHours(1),
+                sent.plusHours(168), sent.plusHours(2));
+        db.update("""
+                INSERT INTO premium_star_payments(charge_id,chat_id,stars,paid_at,granted_until,refunded_at)
+                VALUES ('ok',43,350,?,CURRENT_TIMESTAMP,NULL),('back',44,350,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+                """, sent.plusHours(72), sent.plusHours(1));
+        String report = analytics.report(0);
+        assertTrue(report.contains("За 24 ч — 1/5 (20.0%) · за 3 дня — 2/5 (40.0%)"), report);
+        assertTrue(report.contains("Конверсия за 7 дней — 3/5 (60.0%)"));
+        assertTrue(report.contains("после нажатия — 1 · без нажатия — 1 · без отслеживания — 1"));
+        assertTrue(report.contains("Банк — 2 (198 Kč) · ⭐ Stars — 1 (350 ⭐)"));
+        assertTrue(analytics.report(7).contains("отправок не было"));
+        assertTrue(report.length() < 4096);
     }
 
     @Test void expirySkipsPausedPaidAndPendingAndRetriesFailedDelivery() {
