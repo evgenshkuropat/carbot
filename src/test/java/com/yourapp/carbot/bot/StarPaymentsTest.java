@@ -29,6 +29,22 @@ class StarPaymentsTest {
         var premium = new PremiumAccess(db, null);
         var service = new StarPayments(db, premium);
         var invoice = StarPayments.invoice(42, "ru");
+        var user = new org.telegram.telegrambots.meta.api.objects.User(43L, "Test", false);
+        var partner = new org.telegram.telegrambots.meta.api.objects.payments.transactionpartner
+                .TransactionPartnerUser("invoice_payment", user);
+        var event = new org.telegram.telegrambots.meta.api.objects.payments.star
+                .StarTransaction("missed", 350, 1700000000, partner, null, null);
+        partner.setInvoicePayload(invoice.getPayload());
+        assertNull(service.reconcile(event));
+        partner.setInvoicePayload(StarPayments.invoice(43, "ru").getPayload());
+        assertEquals(43L, service.reconcile(event));
+        assertNull(service.reconcile(event));
+        assertEquals(1, service.pending(43).size());
+        var reversal = new org.telegram.telegrambots.meta.api.objects.payments.star
+                .StarTransaction("missed", -350, 1700000100, null, partner, null);
+        assertEquals(43L, service.reconcile(reversal));
+        assertNull(service.reconcile(reversal));
+        assertTrue(service.pending(43).isEmpty());
         invoice.validate();
         String payload = invoice.getPayload();
         assertEquals("XTR", invoice.getCurrency());
@@ -72,6 +88,11 @@ class StarPaymentsTest {
         long third = service.pending(42).get(0).id();
         assertTrue(service.refunded(42, new RefundedPayment("XTR", 350, payload, "third")));
         assertNull(service.approve(1, third));
+        assertEquals(end.plusDays(30), db.queryForObject(sql, OffsetDateTime.class));
+        assertEquals(end.plusDays(30), db.queryForObject(
+                "SELECT granted_until FROM premium_star_payments WHERE charge_id='second'", OffsetDateTime.class));
+        premium.extend(42, 30);
+        assertTrue(service.refunded(42, new RefundedPayment("XTR", 350, payload, "second")));
         assertEquals(end.plusDays(30), db.queryForObject(sql, OffsetDateTime.class));
     }
 }

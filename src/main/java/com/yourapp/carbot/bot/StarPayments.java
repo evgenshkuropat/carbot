@@ -9,6 +9,10 @@ import org.telegram.telegrambots.meta.api.objects.payments.RefundedPayment;
 import org.telegram.telegrambots.meta.api.objects.payments.SuccessfulPayment;
 
 import java.time.OffsetDateTime;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import org.telegram.telegrambots.meta.api.objects.payments.star.StarTransaction;
+import org.telegram.telegrambots.meta.api.objects.payments.transactionpartner.TransactionPartnerUser;
 
 @Service
 public class StarPayments {
@@ -61,13 +65,46 @@ public class StarPayments {
         String id = payment.getTelegramPaymentChargeId();
         if (!valid(chat, payment.getInvoicePayload(), payment.getTotalAmount(), payment.getCurrency())
                 || id == null || id.isBlank()) throw new IllegalArgumentException("Invalid AutoCZ Stars receipt");
+        return register(chat, id, OffsetDateTime.now(ZoneOffset.UTC));
+    }
+
+    private boolean register(long chat, String id, OffsetDateTime paidAt) {
         // Use the same lock as trial activation and manual grants. The unique charge is the replay key.
         db.queryForList("SELECT chat_id FROM telegram_subscribers WHERE chat_id=? FOR UPDATE", Long.class, chat);
         if (!db.queryForList("SELECT chat_id FROM premium_star_payments WHERE charge_id=?", Long.class, id).isEmpty())
             return false;
-        db.update("INSERT INTO premium_star_payments(charge_id,chat_id,stars) VALUES(?,?,?)",
-                id, chat, PRICE);
+        db.update("INSERT INTO premium_star_payments(charge_id,chat_id,stars,paid_at) VALUES(?,?,?,?)",
+                id, chat, PRICE, paidAt);
         return true;
+    }
+
+    // Replayed receipts go to the same manual review queue. Never grant from history.
+    @Transactional
+    public Long reconcile(StarTransaction event) {
+        String id = event.getId();
+        if (id == null || id.isBlank() || event.getAmount() == null
+                || Math.abs(event.getAmount()) != PRICE || event.getDate() == null
+                || (event.getNanoStarAmount() != null && event.getNanoStarAmount() != 0)) return null;
+        if (event.getSource() instanceof TransactionPartnerUser source && event.getReceiver() == null
+                && event.getAmount() == PRICE && source.getUser() != null) {
+            long chat = source.getUser().getId();
+            if (!valid(chat, source.getInvoicePayload(), event.getAmount(), "XTR")) return null;
+            if (!db.queryForList("SELECT charge_id FROM premium_star_payments WHERE charge_id=?", String.class, id).isEmpty())
+                return null;
+            var at = Instant.ofEpochSecond(event.getDate()).atOffset(ZoneOffset.UTC);
+            return register(chat, id, at) ? chat : null;
+        }
+        if (event.getReceiver() instanceof TransactionPartnerUser receiver && event.getSource() == null
+                && receiver.getUser() != null) {
+            long chat = receiver.getUser().getId();
+            // The refund shares the original charge ID. Require an exact local receipt match.
+            if (db.queryForList("""
+                    SELECT charge_id FROM premium_star_payments
+                    WHERE chat_id=? AND charge_id=? AND stars=? AND refunded_at IS NULL
+                    """, String.class, chat, id, PRICE).isEmpty()) return null;
+            return refunded(chat, new RefundedPayment("XTR", PRICE, PRODUCT + chat, id)) ? chat : null;
+        }
+        return null;
     }
 
     record Review(long id, long chat) {}
@@ -111,8 +148,20 @@ public class StarPayments {
             var unused = java.time.Duration.between(start.isAfter(now) ? start : now, end);
             var active = db.queryForList("SELECT premium_until FROM premium_access WHERE chat_id=? AND premium_until>CURRENT_TIMESTAMP FOR UPDATE",
                     OffsetDateTime.class, chat);
-            if (!active.isEmpty()) db.update("UPDATE premium_access SET premium_until=? WHERE chat_id=?",
-                    active.get(0).minus(unused), chat);
+            if (!active.isEmpty() && !active.get(0).isBefore(end)) {
+                // Later purchases move forward when unused days are returned. Keep their
+                // boundaries aligned so a second refund cannot consume a bank extension.
+                var later = db.query("""
+                        SELECT charge_id, granted_until FROM premium_star_payments
+                        WHERE chat_id=? AND refunded_at IS NULL AND granted_until>? AND granted_until<=?
+                        FOR UPDATE
+                        """, (r, i) -> new Object[]{r.getObject(2, OffsetDateTime.class).minus(unused), r.getString(1)},
+                        chat, end, active.get(0));
+                if (!later.isEmpty()) db.batchUpdate(
+                        "UPDATE premium_star_payments SET granted_until=? WHERE charge_id=?", later);
+                db.update("UPDATE premium_access SET premium_until=? WHERE chat_id=?",
+                        active.get(0).minus(unused), chat);
+            }
         }
         return true;
     }

@@ -31,7 +31,19 @@ public interface CarRepository extends JpaRepository<CarEntity, Long> {
 
     List<CarEntity> findAllByOrderByCreatedAtDesc();
 
-    List<CarEntity> findAllByListingStatusOrderByCreatedAtDesc(String listingStatus);
+    @Query("""
+            select c from CarEntity c
+            where c.listingStatus = 'ACTIVE'
+              and (:price is null or c.priceValue <= :price)
+              and (:mileage is null or c.mileage <= :mileage)
+              and (:yearFrom is null or c.year >= :yearFrom)
+              and (:cursorId is null or c.createdAt < :cursorTime
+                  or (c.createdAt = :cursorTime and c.id < :cursorId))
+            order by c.createdAt desc, c.id desc
+            """)
+    List<CarEntity> searchBatch(@Param("price") Integer price, @Param("mileage") Integer mileage,
+                                @Param("yearFrom") Integer yearFrom, @Param("cursorTime") LocalDateTime cursorTime,
+                                @Param("cursorId") Long cursorId, Pageable page);
 
     List<CarEntity> findAllByListingStatusAndCreatedAtAfterOrderByCreatedAtDesc(String listingStatus, LocalDateTime dateTime);
 
@@ -39,23 +51,25 @@ public interface CarRepository extends JpaRepository<CarEntity, Long> {
 
     List<CarEntity> findTop10ByListingStatusOrderByCreatedAtDesc(String listingStatus);
 
-    List<CarEntity> findTop50ByOrderByCreatedAtDesc();
+    List<CarEntity> findTop50ByListingStatusOrderByCreatedAtDesc(String status);
 
     List<CarEntity> findTop50ByOwnerChatIdOrderByCreatedAtDesc(Long ownerChatId);
 
     List<CarEntity> findTop50BySourceOrderByCreatedAtDesc(String source);
 
-    List<CarEntity> findTop50ByLocationContainingIgnoreCaseOrderByCreatedAtDesc(String location);
+    List<CarEntity> findTop50ByListingStatusAndSourceOrderByCreatedAtDesc(String status, String source);
 
-    List<CarEntity> findTop50ByPriceValueLessThanEqualOrderByCreatedAtDesc(Integer priceValue);
+    List<CarEntity> findTop50ByListingStatusAndLocationContainingIgnoreCaseOrderByCreatedAtDesc(String status, String location);
 
-    List<CarEntity> findTop50ByOrderByPriceValueAsc();
+    List<CarEntity> findTop50ByListingStatusAndPriceValueLessThanEqualOrderByCreatedAtDesc(String status, Integer priceValue);
 
-    List<CarEntity> findTop50ByOrderByPriceValueDesc();
+    List<CarEntity> findTop50ByListingStatusOrderByPriceValueAsc(String status);
 
-    List<CarEntity> findTop50ByTitleContainingIgnoreCaseOrderByCreatedAtDesc(String title);
+    List<CarEntity> findTop50ByListingStatusOrderByPriceValueDesc(String status);
 
-    List<CarEntity> findTop200ByOrderByCreatedAtDesc();
+    List<CarEntity> findTop50ByListingStatusAndTitleContainingIgnoreCaseOrderByCreatedAtDesc(String status, String title);
+
+    List<CarEntity> findTop200ByListingStatusOrderByCreatedAtDesc(String status);
 
     @Query("""
             select c
@@ -91,7 +105,7 @@ public interface CarRepository extends JpaRepository<CarEntity, Long> {
     @Query("""
             select c
             from CarEntity c
-            where (:source is null or lower(c.source) = lower(:source))
+            where c.listingStatus = 'ACTIVE' and (:source is null or lower(c.source) = lower(:source))
               and (:location is null or lower(c.location) like lower(concat('%', :location, '%')))
               and (:maxPrice is null or c.priceValue <= :maxPrice)
               and (:query is null or lower(c.title) like lower(concat('%', :query, '%')))

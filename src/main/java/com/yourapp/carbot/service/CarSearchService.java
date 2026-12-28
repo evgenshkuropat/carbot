@@ -10,7 +10,7 @@ import org.springframework.stereotype.Service;
 import java.text.Normalizer;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Comparator;
+import org.springframework.data.domain.PageRequest;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -44,95 +44,20 @@ public class CarSearchService {
             return List.of();
         }
 
-        List<CarEntity> allCars = carRepository.findAllByListingStatusOrderByCreatedAtDesc("ACTIVE");
-        List<CarEntity> searchableCars = allCars.stream()
-                .filter(this::isSearchableCar)
-                .toList();
-
-        long carTypePassed = 0;
-        long brandPassed = 0;
-        long modelPassed = 0;
-        long pricePassed = 0;
-        long locationPassed = 0;
-        long mileagePassed = 0;
-        long fuelPassed = 0;
-        long transmissionPassed = 0;
-        long yearPassed = 0;
-        long finalPassed = 0;
-
-        for (CarEntity car : searchableCars) {
-            FilterCheckResult check = carFilterMatcher.check(car, filter);
-
-            if (check.carTypeOk()) carTypePassed++;
-            if (check.brandOk()) brandPassed++;
-            if (check.modelOk()) modelPassed++;
-            if (check.maxPriceOk()) pricePassed++;
-            if (check.locationOk()) locationPassed++;
-            if (check.mileageOk()) mileagePassed++;
-            if (check.fuelTypeOk()) fuelPassed++;
-            if (check.transmissionOk()) transmissionPassed++;
-            if (check.yearOk()) yearPassed++;
-            if (check.result()) finalPassed++;
-        }
-
-        String diagnostics =
-                "Search diagnostics: allCars={} searchableCars={} filter=[carType={}, brand={}, modelQuery={}, maxPrice={}, location={}, maxMileage={}, fuelType={}, transmission={}, yearFrom={}] passed=[carType={}, brand={}, model={}, price={}, location={}, mileage={}, fuelType={}, transmission={}, year={}, final={}]";
-        Object[] diagnosticValues = {
-                allCars.size(),
-                searchableCars.size(),
-                filter.getCarType(),
-                filter.getBrand(),
-                filter.getModelQuery(),
-                filter.getMaxPrice(),
-                filter.getLocation(),
-                filter.getMaxMileage(),
-                filter.getFuelType(),
-                filter.getTransmission(),
-                filter.getYearFrom(),
-                carTypePassed,
-                brandPassed,
-                modelPassed,
-                pricePassed,
-                locationPassed,
-                mileagePassed,
-                fuelPassed,
-                transmissionPassed,
-                yearPassed,
-                finalPassed
-        };
-
-        if (finalPassed == 0) {
-            log.info(diagnostics, diagnosticValues);
-        } else {
-            log.debug(diagnostics, diagnosticValues);
-        }
-
-        List<CarEntity> sortedMatched = searchableCars.stream()
-                .filter(car -> carFilterMatcher.matches(car, filter))
-                .sorted(Comparator.comparing(
-                        CarEntity::getCreatedAt,
-                        Comparator.nullsLast(Comparator.naturalOrder())
-                ).reversed())
-                .toList();
-
-        List<CarEntity> matched = deduplicateSearchResults(sortedMatched, limit);
-
-        if (log.isDebugEnabled()) {
-            matched.forEach(car -> log.debug(
-                    "Final matched car: title='{}' brand={} price={} mileage={} year={} fuel={} transmission={} type={} location={} createdAt={}",
-                    car.getTitle(),
-                    car.getBrand(),
-                    car.getPriceValue(),
-                    car.getMileage(),
-                    car.getYear(),
-                    car.getFuelType(),
-                    car.getTransmission(),
-                    car.getCarType(),
-                    car.getLocation(),
-                    car.getCreatedAt()
-            ));
-        }
-
+        if (limit <= 0) return List.of();
+        var page = PageRequest.of(0, 500);
+        CarEntity cursor = null;
+        List<CarEntity> matched = new ArrayList<>();
+        do {
+            var batch = carRepository.searchBatch(filter.getMaxPrice(), filter.getMaxMileage(), filter.getYearFrom(),
+                    cursor == null ? null : cursor.getCreatedAt(), cursor == null ? null : cursor.getId(), page);
+            for (var car : batch) {
+                if (isSearchableCar(car) && carFilterMatcher.matches(car, filter)) matched.add(car);
+            }
+            matched = deduplicateSearchResults(matched, limit);
+            if (batch.size() < page.getPageSize()) break;
+            cursor = batch.get(batch.size() - 1);
+        } while (matched.size() < limit);
         return matched;
     }
 

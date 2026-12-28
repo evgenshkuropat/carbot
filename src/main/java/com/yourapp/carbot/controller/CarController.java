@@ -2,7 +2,7 @@ package com.yourapp.carbot.controller;
 
 import com.yourapp.carbot.entity.CarEntity;
 import com.yourapp.carbot.repository.CarRepository;
-import com.yourapp.carbot.service.CarParserService;
+import com.yourapp.carbot.service.CarSchedulerService;
 import com.yourapp.carbot.service.dto.CarResponseDto;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
@@ -22,14 +22,14 @@ import java.util.List;
 @RestController
 public class CarController {
 
-    private final CarParserService carParserService;
+    private final CarSchedulerService scheduler;
     private final CarRepository carRepository;
     private final String apiAdminToken;
 
-    public CarController(CarParserService carParserService,
+    public CarController(CarSchedulerService scheduler,
                          CarRepository carRepository,
                          @Value("${api.admin-token:}") String apiAdminToken) {
-        this.carParserService = carParserService;
+        this.scheduler = scheduler;
         this.carRepository = carRepository;
         this.apiAdminToken = apiAdminToken;
     }
@@ -59,12 +59,12 @@ public class CarController {
     @PostMapping("/api/cars/sync")
     public String saveCars(@RequestHeader(value = "X-API-ADMIN-TOKEN", required = false) String adminToken) {
         requireAdminToken(adminToken);
-        return "Saved new cars: " + carParserService.fetchAndStoreCars().size();
+        return "Saved new cars: " + scheduler.syncNow();
     }
 
     @GetMapping("/api/cars/db")
     public List<CarResponseDto> getCarsFromDb() {
-        return carRepository.findTop200ByOrderByCreatedAtDesc()
+        return carRepository.findTop200ByListingStatusOrderByCreatedAtDesc("ACTIVE")
                 .stream()
                 .map(this::toDto)
                 .toList();
@@ -72,7 +72,7 @@ public class CarController {
 
     @GetMapping("/api/cars/db/latest")
     public List<CarResponseDto> getLatestCarsFromDb() {
-        return carRepository.findTop50ByOrderByCreatedAtDesc()
+        return carRepository.findTop50ByListingStatusOrderByCreatedAtDesc("ACTIVE")
                 .stream()
                 .map(this::toDto)
                 .toList();
@@ -80,7 +80,7 @@ public class CarController {
 
     @GetMapping("/api/cars/db/source/{source}")
     public List<CarResponseDto> getCarsBySource(@PathVariable String source) {
-        return carRepository.findTop50BySourceOrderByCreatedAtDesc(source.toUpperCase())
+        return carRepository.findTop50ByListingStatusAndSourceOrderByCreatedAtDesc("ACTIVE", source.toUpperCase())
                 .stream()
                 .map(this::toDto)
                 .toList();
@@ -88,7 +88,7 @@ public class CarController {
 
     @GetMapping("/api/cars/db/location/{location}")
     public List<CarResponseDto> getCarsByLocation(@PathVariable String location) {
-        return carRepository.findTop50ByLocationContainingIgnoreCaseOrderByCreatedAtDesc(location)
+        return carRepository.findTop50ByListingStatusAndLocationContainingIgnoreCaseOrderByCreatedAtDesc("ACTIVE", location)
                 .stream()
                 .map(this::toDto)
                 .toList();
@@ -96,7 +96,7 @@ public class CarController {
 
     @GetMapping("/api/cars/db/price/max/{maxPrice}")
     public List<CarResponseDto> getCarsByMaxPrice(@PathVariable Integer maxPrice) {
-        return carRepository.findTop50ByPriceValueLessThanEqualOrderByCreatedAtDesc(maxPrice)
+        return carRepository.findTop50ByListingStatusAndPriceValueLessThanEqualOrderByCreatedAtDesc("ACTIVE", maxPrice)
                 .stream()
                 .map(this::toDto)
                 .toList();
@@ -104,7 +104,7 @@ public class CarController {
 
     @GetMapping("/api/cars/db/price/asc")
     public List<CarResponseDto> getCarsByPriceAsc() {
-        return carRepository.findTop50ByOrderByPriceValueAsc()
+        return carRepository.findTop50ByListingStatusOrderByPriceValueAsc("ACTIVE")
                 .stream()
                 .map(this::toDto)
                 .toList();
@@ -112,7 +112,7 @@ public class CarController {
 
     @GetMapping("/api/cars/db/price/desc")
     public List<CarResponseDto> getCarsByPriceDesc() {
-        return carRepository.findTop50ByOrderByPriceValueDesc()
+        return carRepository.findTop50ByListingStatusOrderByPriceValueDesc("ACTIVE")
                 .stream()
                 .map(this::toDto)
                 .toList();
@@ -120,7 +120,7 @@ public class CarController {
 
     @GetMapping("/api/cars/db/search/{query}")
     public List<CarResponseDto> searchCarsByTitle(@PathVariable String query) {
-        return carRepository.findTop50ByTitleContainingIgnoreCaseOrderByCreatedAtDesc(query)
+        return carRepository.findTop50ByListingStatusAndTitleContainingIgnoreCaseOrderByCreatedAtDesc("ACTIVE", query)
                 .stream()
                 .map(this::toDto)
                 .toList();

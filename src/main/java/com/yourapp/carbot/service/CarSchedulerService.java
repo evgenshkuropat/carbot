@@ -63,12 +63,16 @@ public class CarSchedulerService {
         }
     }
 
-    private void runScheduled(String jobName, Function<Consumer<List<CarEntity>>, List<CarEntity>> fetchCars) {
+    public int syncNow() {
+        return runScheduled("manual", carParserService::fetchAndStoreCarsBySource);
+    }
+
+    private int runScheduled(String jobName, Function<Consumer<List<CarEntity>>, List<CarEntity>> fetchCars) {
         String runId = UUID.randomUUID().toString().substring(0, 8);
 
         if (!running.compareAndSet(false, true)) {
             log.warn("[{}] Scheduler skipped: previous run still in progress", runId);
-            return;
+            return 0;
         }
 
         log.info("[{}] Scheduler started job={}", runId, jobName);
@@ -80,14 +84,19 @@ public class CarSchedulerService {
 
             if (databaseLock == null) {
                 log.info("[{}] Scheduler skipped: another application instance is running", runId);
-                return;
+                return 0;
             }
 
             int[] notificationsSent = {0};
+            try {
+                notificationsSent[0] = carNotificationService.drainQueue();
+            } catch (RuntimeException e) {
+                log.error("[{}] Retry queue unavailable, continuing import", runId, e);
+            }
             capturePrices();
             List<CarEntity> newCars = fetchCars.apply(cars -> {
                 try {
-                    notificationsSent[0] += carNotificationService.notifySubscribers(cars);
+                    notificationsSent[0] += carNotificationService.drainQueue();
                 } catch (Exception e) {
                     log.error("[{}] Notification step failed source={}", runId, cars.get(0).getSource(), e);
                 }
@@ -104,15 +113,18 @@ public class CarSchedulerService {
                     runId, newCarsCount);
 
             if (newCarsCount == 0) {
-                log.info("[{}] No new cars found, notifications skipped", runId);
-                return;
+                log.info("[{}] No new cars found, retry deliveries={}", runId, notificationsSent[0]);
+                return 0;
             }
 
             log.info("[{}] Notifications sent={}", runId, notificationsSent[0]);
+            return newCarsCount;
 
         } catch (Exception e) {
 
             log.error("[{}] Scheduler failed", runId, e);
+            if ("manual".equals(jobName)) throw new IllegalStateException("Sync failed", e);
+            return 0;
 
         } finally {
 

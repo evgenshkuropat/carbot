@@ -32,7 +32,7 @@ class CarParserServiceTest {
             assertThat(stats.getTotalSaved()).isEqualTo(1);
             return List.of(firstListing, secondListing);
         });
-        CarStorageService storage = new CarStorageService(null) {
+        CarStorageService storage = new CarStorageService(null, null) {
             @Override
             public List<CarEntity> saveNewCars(List<CarDto> cars) {
                 if (deliveredSources.isEmpty()) {

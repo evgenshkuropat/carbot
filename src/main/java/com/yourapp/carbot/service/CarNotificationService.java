@@ -46,7 +46,10 @@ public class CarNotificationService {
     private final TelegramClient telegramClient;
     private final MessageService messages;
 
+    private final NotificationQueue queue;
+
     public CarNotificationService(
+            NotificationQueue queue,
             TelegramSubscriberRepository subscriberRepository,
             UserFilterRepository userFilterRepository,
             CarFilterMatcher carFilterMatcher,
@@ -56,6 +59,7 @@ public class CarNotificationService {
             TelegramClient telegramClient,
             MessageService messages
     ) {
+        this.queue = queue;
         this.subscriberRepository = subscriberRepository;
         this.userFilterRepository = userFilterRepository;
         this.carFilterMatcher = carFilterMatcher;
@@ -66,112 +70,87 @@ public class CarNotificationService {
         this.messages = messages;
     }
 
-    public int notifySubscribers(List<CarEntity> cars) {
-
-        if (cars == null || cars.isEmpty()) {
-            log.info("No cars to notify");
-            return 0;
+    int drainQueue() {
+        List<CarEntity> batch;
+        while (!(batch = queue.unplanned()).isEmpty()) {
+            queue.plan(batch, recipients(batch));
         }
-
-        List<CarEntity> uniqueCars = deduplicateCars(cars);
-        int sentCount = 0;
-        int subscribersReached = 0;
-        Map<String, LongSummaryStatistics> deliveryTiming = new TreeMap<>();
-
-        List<TelegramSubscriberEntity> subscribers = subscriberRepository.findAll();
-
-        log.info("Start notifications. Subscribers={}, cars={}, uniqueCars={}",
-                subscribers.size(), cars.size(), uniqueCars.size());
-
-        for (TelegramSubscriberEntity subscriber : subscribers) {
-
-            if (subscriber == null || subscriber.getChatId() == null) {
-                continue;
-            }
-
-            Long chatId = subscriber.getChatId();
-
-            resetDailyCounterIfNeeded(subscriber);
-
-            if (subscriber.isNotificationsPaused()) {
-                log.debug("Subscriber {} notifications paused", chatId);
-                continue;
-            }
-
-            List<UserFilterEntity> accessible = userFilterRepository.accessibleFilters(chatId);
-            String lang = resolveLanguage(accessible.isEmpty() ? null : accessible.get(0));
-            List<UserFilterEntity> filters = accessible.stream()
-                    .filter(UserFilterEntity::isFilterReady)
-                    .filter(this::hasActiveNotificationFilter).toList();
-            int sentToSubscriber = 0;
-
-            if (filters.isEmpty()) {
-                log.debug("Subscriber {} notifications skipped reason=empty_filter", chatId);
-                continue;
-            }
-            int remainingToday = remainingNotificationsToday(subscriber);
-
-            if (remainingToday <= 0) {
-                log.debug("Subscriber {} daily notification limit reached", chatId);
-                continue;
-            }
-
-            List<CarEntity> matchedCars = new ArrayList<>();
-
-            for (CarEntity car : uniqueCars) {
-
-                if (car == null) {
+        int sent = 0;
+        int reached = 0;
+        Map<String, LongSummaryStatistics> timing = new TreeMap<>();
+        for (var entry : queue.due().entrySet()) {
+            long chat = entry.getKey();
+            var ids = entry.getValue();
+            try {
+                var subscriber = subscriberRepository.findByChatId(chat).orElse(null);
+                if (subscriber == null || subscriber.isNotificationsPaused()) {
+                    queue.finish(chat, ids);
                     continue;
                 }
-
-                boolean matches = filters.stream().anyMatch(filter -> logFilterDecision(chatId, car, filter));
-
-                if (!matches) {
-                    continue;
-                }
-
-                matchedCars.add(car);
-
-                if (matchedCars.size() >= remainingToday) {
-                    break;
-                }
-            }
-
-            if ("DIGEST".equalsIgnoreCase(subscriber.getNotificationMode())) {
-                if (!matchedCars.isEmpty() && sendDigest(chatId, matchedCars, lang)) {
-                    LocalDateTime sentAt = LocalDateTime.now();
-                    matchedCars.forEach(car -> recordDeliveryTiming(deliveryTiming, car, sentAt));
-                    sentToSubscriber = matchedCars.size();
-                    sentCount += sentToSubscriber;
-                    addSentNotifications(subscriber, sentToSubscriber);
-                }
-            } else {
-                for (CarEntity car : matchedCars) {
-                    boolean sent = sendCar(chatId, car, lang);
-
-                    if (sent) {
-                        recordDeliveryTiming(deliveryTiming, car, LocalDateTime.now());
-                        sentCount++;
-                        sentToSubscriber++;
-                        addSentNotifications(subscriber, 1);
+                var filters = userFilterRepository.accessibleFilters(chat);
+                var cars = matching(subscriber, queue.active(ids), filters);
+                var retained = cars.stream().map(CarEntity::getId).collect(java.util.stream.Collectors.toSet());
+                queue.finish(chat, ids.stream().filter(id -> !retained.contains(id)).toList());
+                if (cars.isEmpty()) continue;
+                String lang = resolveLanguage(filters.get(0));
+                boolean digest = "DIGEST".equalsIgnoreCase(subscriber.getNotificationMode());
+                boolean delivered = false;
+                for (int start = 0; start < cars.size();) {
+                    int end = start + 1;
+                    if (digest) {
+                        while (end < cars.size() && buildDigestText(cars.subList(start, end + 1), lang)
+                                .length() <= MAX_MESSAGE_LENGTH) end++;
                     }
+                    var part = cars.subList(start, end);
+                    boolean ok = digest ? sendDigest(chat, part, lang) : sendCar(chat, part.get(0), lang);
+                    if (!ok) {
+                        queue.retry(chat, part.stream().map(CarEntity::getId).toList());
+                        break;
+                    }
+                    queue.finish(chat, part.stream().map(CarEntity::getId).toList());
+                    addSentNotifications(subscriber, part.size());
+                    var time = LocalDateTime.now();
+                    part.forEach(car -> recordDeliveryTiming(timing, car, time));
+                    sent += part.size();
+                    delivered = true;
+                    start = end;
                 }
+                if (delivered) reached++;
+            } catch (BotBlockedException blocked) {
+                queue.finish(chat, ids);
+            } catch (RuntimeException failure) {
+                log.error("Notification batch failed; retaining unfinished jobs", failure);
+                queue.retry(chat, ids);
             }
-
-            if (sentToSubscriber > 0) {
-                subscribersReached++;
-            }
-            log.debug("Subscriber {} received {} notifications",
-                    chatId, sentToSubscriber);
         }
-
-        log.info("Notifications finished. Total sent={}", sentCount);
-        log.info("NOTIFICATION_REACH subscribers_reached={} listing_deliveries={}", subscribersReached, sentCount);
-        deliveryTiming.forEach((source, stats) -> log.info(
+        log.info("NOTIFICATION_REACH subscribers_reached={} listing_deliveries={}", reached, sent);
+        timing.forEach((source, stats) -> log.info(
                 "NOTIFICATION_TIMING source={} samples={} saved_to_sent_min_ms={} saved_to_sent_avg_ms={} saved_to_sent_max_ms={}",
                 source, stats.getCount(), stats.getMin(), Math.round(stats.getAverage()), stats.getMax()));
+        return sent;
+    }
 
-        return sentCount;
+    Map<Long, List<CarEntity>> recipients(List<CarEntity> cars) {
+        Map<Long, List<CarEntity>> result = new LinkedHashMap<>();
+        var unique = deduplicateCars(cars);
+        for (var subscriber : subscriberRepository.findAll()) {
+            Long chat = subscriber.getChatId();
+            if (chat == null || chat == 0 || subscriber.isNotificationsPaused()) continue;
+            var matches = matching(subscriber, unique, userFilterRepository.accessibleFilters(chat));
+            if (!matches.isEmpty()) result.put(chat, matches);
+        }
+        return result;
+    }
+
+    private List<CarEntity> matching(TelegramSubscriberEntity subscriber, List<CarEntity> cars,
+                                     List<UserFilterEntity> accessible) {
+        var filters = accessible.stream().filter(UserFilterEntity::isFilterReady)
+                .filter(this::hasActiveNotificationFilter).toList();
+        if (filters.isEmpty()) return List.of();
+        resetDailyCounterIfNeeded(subscriber);
+        return cars.stream().filter(car -> filters.stream().anyMatch(filter ->
+                        logFilterDecision(subscriber.getChatId(), car, filter)))
+                .limit(Math.max(0, remainingNotificationsToday(subscriber))).toList();
     }
 
     private void recordDeliveryTiming(Map<String, LongSummaryStatistics> timing, CarEntity car, LocalDateTime sentAt) {
@@ -383,7 +362,7 @@ public class CarNotificationService {
         try {
             telegramDeliveryService.sendTextOrThrow(
                     chatId,
-                    limitLength(buildDigestText(cars, lang), MAX_MESSAGE_LENGTH),
+                    buildDigestText(cars, lang),
                     null
             );
 

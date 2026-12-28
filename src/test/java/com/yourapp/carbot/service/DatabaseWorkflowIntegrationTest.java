@@ -30,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({
+        NotificationQueue.class,
         UserListingService.class,
         UserFilterService.class,
         TelegramSubscriberService.class,
@@ -58,9 +59,102 @@ class DatabaseWorkflowIntegrationTest {
     @Autowired
     private JdbcTemplate db;
 
+    @Autowired
+    private NotificationQueue queue;
+
+    private void createQueue() {
+        db.execute("DROP TABLE IF EXISTS car_notifications");
+        db.execute("DROP INDEX IF EXISTS cars_search_cursor");
+        new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
+                new org.springframework.core.io.ClassPathResource("db/migration/V14__notification_queue.sql"))
+                .execute(db.getDataSource());
+    }
+
+    @Test
+    void searchCursorHandlesTiesAndExcludesUnknownNumericFields() {
+        var time = LocalDateTime.now().withNano(0);
+        for (int i = 0; i < 5; i++) {
+            carRepository.save(new CarEntity("TEST", "Car" + i, "250000", i == 2 ? null : 250000,
+                    "Praha", "https://example.test/tie" + i, null, time,
+                    "SKODA", i == 3 ? null : 2020, i == 4 ? null : 80000, "PETROL", "AUTOMATIC", "WAGON"));
+        }
+        var page = org.springframework.data.domain.PageRequest.of(0, 1);
+        var first = carRepository.searchBatch(250000, 80000, 2020, null, null, page).get(0);
+        assertThat(first.getTitle()).isEqualTo("Car1");
+        assertThat(carRepository.searchBatch(250000, 80000, 2020, time, first.getId(), page))
+                .extracting(CarEntity::getTitle).containsExactly("Car0");
+        assertThat(carRepository.searchBatch(null, null, null, null, null,
+                org.springframework.data.domain.PageRequest.of(0, 10))).hasSize(5);
+    }
+
+    @Test
+    void digestRetriesOnlyUndeliveredCardsAfterRestart() {
+        db.execute("CREATE TABLE IF NOT EXISTS premium_access(chat_id BIGINT PRIMARY KEY, premium_until TIMESTAMP WITH TIME ZONE)");
+        createQueue();
+        long chat = 991L;
+        var filter = userFilterService.getOrCreate(chat);
+        filter.setBrand("BMW");
+        filter.setFilterReady(true);
+        userFilterService.save(filter);
+        var subscriber = new TelegramSubscriberEntity();
+        subscriber.setChatId(chat);
+        subscriber.setNotificationMode("DIGEST");
+        subscriberRepository.save(subscriber);
+        var delivered = new java.util.ArrayList<String>();
+        var delivery = new TelegramDeliveryService(null, null) {
+            int calls;
+            @Override
+            public void sendTextOrThrow(Long id, String text, ReplyKeyboard keyboard) {
+                if (++calls == 2) throw new IllegalStateException("temporary failure");
+                assertThat(text.length()).isLessThanOrEqualTo(3500);
+                delivered.add(text);
+            }
+        };
+        for (int i = 0; i < 12; i++) {
+            queue.insert(new CarEntity("TEST", "BMW " + i, "250000", 250000,
+                    "Praha", "https://example.test/" + i + "/" + "x".repeat(900), null, LocalDateTime.now(),
+                    "BMW", 2020, 80000, "PETROL", "AUTOMATIC", "WAGON"));
+        }
+        var first = new CarNotificationService(queue, subscriberRepository, userFilterRepository, new CarFilterMatcher(),
+                null, new CarCardFormatter(), delivery, null, null);
+        assertThat(first.drainQueue()).isEqualTo(3);
+        assertThat(subscriber.getNotificationsSentToday()).isEqualTo(3);
+        db.update("UPDATE car_notifications SET due_at=CURRENT_TIMESTAMP");
+        var restarted = new CarNotificationService(queue, subscriberRepository, userFilterRepository, new CarFilterMatcher(),
+                null, new CarCardFormatter(), delivery, null, null);
+        assertThat(restarted.drainQueue()).isEqualTo(9);
+        assertThat(restarted.drainQueue()).isZero();
+        assertThat(subscriber.getNotificationsSentToday()).isEqualTo(12);
+        for (int i = 0; i < 12; i++) {
+            assertThat(String.join("", delivered)).containsOnlyOnce("https://example.test/" + i + "/" + "x".repeat(900));
+        }
+    }
+
+    @Test
+    void publicCatalogExcludesUnpublishedCarsBeforePagination() {
+        for (String status : List.of("ACTIVE", "PENDING", "REJECTED", "INACTIVE")) {
+            var car = new CarEntity("USER", "Octavia " + status, "250000", 250000,
+                    "Praha", "https://example.test/" + status, null, LocalDateTime.now(),
+                    "SKODA", 2020, 80000, "PETROL", "AUTOMATIC", "WAGON");
+            car.setListingStatus(status);
+            carRepository.save(car);
+        }
+        var api = new com.yourapp.carbot.controller.CarController(null, carRepository, "");
+        var page = api.getCars(null, null, null, null, 0, 1);
+        assertThat(page.getTotalElements()).isEqualTo(1);
+        assertThat(api.getCars("USER", "Praha", 250000, "Octavia", 1, 1).getContent()).isEmpty();
+        for (var results : List.of(page.getContent(), api.getCarsFromDb(), api.getLatestCarsFromDb(),
+                api.getCarsBySource("USER"), api.getCarsByLocation("Praha"), api.getCarsByMaxPrice(250000),
+                api.getCarsByPriceAsc(), api.getCarsByPriceDesc(), api.searchCarsByTitle("Octavia"))) {
+            assertThat(results).extracting("title").containsExactly("Octavia ACTIVE");
+        }
+        assertThat(carRepository.findTop50BySourceOrderByCreatedAtDesc("USER")).hasSize(4);
+    }
+
     @Test
     void premiumFiltersStayIndependentAndPreservePrimaryAfterExpiry() {
         db.execute("CREATE TABLE IF NOT EXISTS premium_access(chat_id BIGINT PRIMARY KEY, premium_until TIMESTAMP WITH TIME ZONE)");
+        createQueue();
         long chat = 888L;
         var first = userFilterService.getOrCreate(chat);
         first.setBrand("BMW");
@@ -94,7 +188,7 @@ class DatabaseWorkflowIntegrationTest {
                 digest = text;
             }
         };
-        var notifications = new CarNotificationService(subscriberRepository, userFilterRepository, new CarFilterMatcher(),
+        var notifications = new CarNotificationService(queue, subscriberRepository, userFilterRepository, new CarFilterMatcher(),
                 null, new CarCardFormatter(), delivery, null, null);
         var bmw = new CarEntity();
         bmw.setTitle("BMW 320d");
@@ -106,10 +200,18 @@ class DatabaseWorkflowIntegrationTest {
         ford.setBrand("FORD");
         ford.setYear(2019);
         ford.setPriceValue(350000);
-        assertThat(notifications.notifySubscribers(List.of(bmw, ford, bmw))).isEqualTo(2);
+        assertThat(notifications.recipients(List.of(bmw, ford, bmw)).get(chat)).hasSize(2);
+        for (var car : List.of(bmw, ford)) {
+            car.setSource("TEST");
+            car.setUrl("https://example.test/" + car.getBrand());
+            car.setCreatedAt(LocalDateTime.now());
+            queue.insert(car);
+        }
+        assertThat(notifications.drainQueue()).isEqualTo(2);
+        assertThat(notifications.drainQueue()).isZero();
         assertThat(delivery.digest).contains("Нові оголошення");
         ford.setPriceValue(450000);
-        assertThat(notifications.notifySubscribers(List.of(ford))).isZero();
+        assertThat(notifications.recipients(List.of(ford))).isEmpty();
         userFilterService.clearFilter(chat);
         assertThat(userFilterService.getOrCreate(chat).getBrand()).isNull();
         assertThat(userFilterService.primary(chat).getBrand()).isEqualTo("BMW");
@@ -117,7 +219,7 @@ class DatabaseWorkflowIntegrationTest {
         assertThat(userFilterService.accessible(chat)).hasSize(1);
         assertThat(userFilterService.getOrCreate(chat).getFilterSlot()).isEqualTo(1);
         ford.setPriceValue(350000);
-        assertThat(notifications.notifySubscribers(List.of(ford))).isZero();
+        assertThat(notifications.recipients(List.of(ford))).isEmpty();
         assertThat(userFilterService.restorePrimaryIfExpired(chat)).isTrue();
         db.update("UPDATE premium_access SET premium_until=? WHERE chat_id=?", java.time.OffsetDateTime.now().plusDays(1), chat);
         assertThat(userFilterService.select(chat, 4)).isTrue();

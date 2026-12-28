@@ -299,6 +299,30 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         }
     }
 
+    @org.springframework.scheduling.annotation.Scheduled(initialDelay = 60000, fixedDelay = 3600000)
+    public void reconcileStars() {
+        if (adminChatIds.stream().noneMatch(id -> id > 0)) return;
+        try {
+            var changed = new java.util.HashSet<Long>();
+            for (int offset = 0; ; offset += 100) {
+                var page = telegramClient.execute(org.telegram.telegrambots.meta.api.methods.payments.star
+                        .GetStarTransactions.builder().offset(offset).limit(100).build()).getTransactions();
+                for (var event : page) {
+                    Long chat = stars.reconcile(event);
+                    if (chat != null) changed.add(chat);
+                }
+                if (page.size() < 100) break;
+            }
+            for (long chat : changed) {
+                notifyPaymentAdmins("⚠️ Сверка Stars обновила платежи · ID " + chat);
+                stars.pending(chat).forEach(request -> adminChatIds.stream().filter(id -> id > 0)
+                        .forEach(id -> sendStarReview(id, request)));
+            }
+        } catch (Exception e) {
+            log.error("Stars reconciliation failed; will retry on next run", e);
+        }
+    }
+
     private boolean notifyPaymentAdmins(String text) {
         boolean delivered = false;
         for (Long id : adminChatIds) {

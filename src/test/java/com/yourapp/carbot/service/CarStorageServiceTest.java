@@ -43,7 +43,7 @@ class CarStorageServiceTest {
         assertThat(normalizeFuelType("DIESEL", "Nissan NV200 1.5 dCi")).isEqualTo("DIESEL");
     }
 
-    private final CarStorageService service = new CarStorageService(null);
+    private final CarStorageService service = new CarStorageService(null, null);
 
     @Test
     void fillsVerifiedStelvioAndGlsTransmissions() throws Exception {

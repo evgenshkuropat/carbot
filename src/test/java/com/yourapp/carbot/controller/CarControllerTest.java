@@ -2,7 +2,7 @@ package com.yourapp.carbot.controller;
 
 import com.yourapp.carbot.entity.CarEntity;
 import com.yourapp.carbot.repository.CarRepository;
-import com.yourapp.carbot.service.CarParserService;
+import com.yourapp.carbot.service.CarSchedulerService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -26,7 +26,7 @@ import static org.mockito.Mockito.when;
 class CarControllerTest {
 
     @Mock
-    private CarParserService carParserService;
+    private CarSchedulerService scheduler;
 
     @Mock
     private CarRepository carRepository;
@@ -42,12 +42,12 @@ class CarControllerTest {
         when(carRepository.findFiltered(eq("BAZOS"), eq("Praha"), eq(300000), eq("Octavia"), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(car)));
 
-        CarController controller = new CarController(carParserService, carRepository, "admin-token");
+        CarController controller = new CarController(scheduler, carRepository, "admin-token");
         Page<?> result = controller.getCars(" BAZOS ", " Praha ", 300000, " Octavia ", -1, 200);
 
         ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
         verify(carRepository).findFiltered(eq("BAZOS"), eq("Praha"), eq(300000), eq("Octavia"), pageableCaptor.capture());
-        verifyNoInteractions(carParserService);
+        verifyNoInteractions(scheduler);
 
         assertThat(pageableCaptor.getValue().getPageNumber()).isZero();
         assertThat(pageableCaptor.getValue().getPageSize()).isEqualTo(100);

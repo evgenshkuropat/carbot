@@ -30,7 +30,10 @@ public class CarStorageService {
 
     private final CarRepository carRepository;
 
-    public CarStorageService(CarRepository carRepository) {
+    private final NotificationQueue queue;
+
+    public CarStorageService(CarRepository carRepository, NotificationQueue queue) {
+        this.queue = queue;
         this.carRepository = carRepository;
     }
 
@@ -137,7 +140,7 @@ public class CarStorageService {
 
             try {
                 CarEntity entity = toEntity(car, priceValue);
-                CarEntity saved = carRepository.save(entity);
+                CarEntity saved = queue.insert(entity);
 
                 savedNewCars.add(saved);
                 existingByUrl.put(url, saved);
