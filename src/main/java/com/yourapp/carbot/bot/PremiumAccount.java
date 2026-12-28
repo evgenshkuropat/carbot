@@ -59,9 +59,13 @@ record PremiumAccount(int filters, int favorites, Long request, boolean answered
 
     String dashboard(String lang, boolean trial, String expiry, OffsetDateTime now, OffsetDateTime until) {
         long minutes = Math.max(1, Duration.between(now, until).plusSeconds(59).toMinutes());
-        String time = minutes >= 1440 ? (minutes / 1440) + label(lang, " дн.", " дн.", " d", " d") + " " : "";
-        time += minutes >= 60 ? (minutes / 60 % 24) + label(lang, " ч", " год", " h", " h")
-                : minutes + label(lang, " мин", " хв", " min", " min");
+        var remaining = new java.util.StringJoiner(" ");
+        if (minutes >= 1440) remaining.add(minutes / 1440 + label(lang, " дн.", " дн.", " d", " d"));
+        long hours = minutes / 60 % 24;
+        if (hours > 0) remaining.add(hours + label(lang, " ч", " год", " h", " h"));
+        if (minutes < 1440 && minutes % 60 != 0)
+            remaining.add(minutes % 60 + label(lang, " мин", " хв", " min", " min"));
+        String time = remaining.toString();
         String title = label(lang, "Мой Premium", "Мій Premium", "Moje Premium", "My Premium");
         String state = trial ? label(lang, "Пробный доступ", "Пробний доступ", "Zkušební přístup", "Free trial")
                 : label(lang, "Premium активен", "Premium активний", "Premium je aktivní", "Premium active");

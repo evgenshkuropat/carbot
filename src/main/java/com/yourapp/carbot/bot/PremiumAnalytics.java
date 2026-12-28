@@ -36,7 +36,7 @@ public class PremiumAnalytics {
         } catch (DuplicateKeyException ignored) {
             // Another instance recorded this user in the same interval.
         } catch (RuntimeException error) {
-            LoggerFactory.getLogger(getClass()).warn("Cannot record Premium event {}", event, error);
+            LoggerFactory.getLogger(getClass()).warn("Cannot record Premium event type={}", error.getClass().getSimpleName());
         }
     }
 
@@ -50,11 +50,15 @@ public class PremiumAnalytics {
                       AND first_clicked_at IS NULL
                     """, chat);
         } catch (RuntimeException e) {
-            LoggerFactory.getLogger(PremiumAnalytics.class).warn("Failed to record Premium renewal click", e);
+            LoggerFactory.getLogger(PremiumAnalytics.class).warn("Failed to record Premium renewal click type={}", e.getClass().getSimpleName());
         }
     }
 
     String report(int days) {
+        return report(days, "ru");
+    }
+
+    String report(int days, String lang) {
         var now = OffsetDateTime.now(ZoneOffset.UTC);
         var since = days == 0 ? OffsetDateTime.parse("1970-01-01T00:00Z") : now.minusDays(days);
         var tracking = db.queryForObject("SELECT started_at FROM premium_measurement WHERE id=1", OffsetDateTime.class);
@@ -109,39 +113,40 @@ public class PremiumAnalytics {
             requests.merge(chat, 1, Integer::sum);
             if (r.getObject(3) != null) answered.add(chat);
         }, since);
-        StringJoiner activity = new StringJoiner(" · ");
+        StringBuilder activity = new StringBuilder();
         for (int i=0; i<7; i++) {
             var cutoff = now.minusDays(i);
             long eligible = trials.values().stream().filter(t -> !t.isBefore(since) && !t.isAfter(cutoff)).count();
-            activity.add("Д" + (i+1) + " " + active[i] + "/" + eligible);
+            if (i > 0) activity.append(i % 3 == 0 ? "\n" : " · ");
+            activity.append(PremiumReportText.DAY.in(lang)).append(i + 1).append(" ").append(active[i]).append("/").append(eligible);
         }
-        return "💎 Premium · " + (days == 0 ? "всё время" : days + " дней")
-                + "\nСбор событий с " + tracking.toLocalDate() + " UTC"
-                + "\n\nЗа период · пользователей\nОткрыли Premium — " + users.get(Event.OPEN).size()
-                + "\nНачали пробу — " + started + "\nЗавершили 7 дней — " + completed
-                + "\nИз завершивших уже оплатили — " + converted
+        return "💎 Premium · " + (days == 0 ? PremiumReportText.ALL.in(lang) : days + PremiumReportText.DAYS.in(lang))
+                + PremiumReportText.TRACKING.in(lang) + tracking.toLocalDate() + " UTC"
+                + PremiumReportText.OPENS.in(lang) + users.get(Event.OPEN).size()
+                + PremiumReportText.STARTED.in(lang) + started + PremiumReportText.COMPLETED.in(lang) + completed
+                + PremiumReportText.CONVERTED.in(lang) + converted
                 + (completed == 0 ? "" : String.format(Locale.ROOT, " (%.1f%%)", converted*100.0/completed))
-                + "\nВыбрали банк / Stars — " + users.get(Event.BANK).size() + " / " + users.get(Event.STARS).size()
-                + "\nПодтверждённые платежи банк / Stars — " + bank + " / " + stars
-                + "\n\nНачали пробу за период · действия за первые 7 дней"
-                + "\nУникальные пользователи по функциям"
-                + "\nНастроили 2+ / 3+ / 5 фильтров — " + slots.size() + " / "
+                + PremiumReportText.METHOD.in(lang) + users.get(Event.BANK).size() + " / " + users.get(Event.STARS).size()
+                + PremiumReportText.PAYMENTS.in(lang) + bank + " / " + stars
+                + PremiumReportText.COHORT.in(lang)
+                + PremiumReportText.UNIQUE.in(lang)
+                + PremiumReportText.FILTERS.in(lang) + slots.size() + " / "
                 + slots.values().stream().filter(s -> s.size()>=2).count() + " / "
                 + slots.values().stream().filter(s -> s.size()==4).count()
-                + "\nДобавили в избранное — " + users.get(Event.FAVORITE).size()
-                + "\nОткрыли историю цен — " + users.get(Event.HISTORY).size()
-                + "\nПолучили уведомление о снижении — " + users.get(Event.DROP).size()
-                + "\nПодбор · запросили / получили / повторили — " + requests.size() + " / " + answered.size()
+                + PremiumReportText.FAVORITES.in(lang) + users.get(Event.FAVORITE).size()
+                + PremiumReportText.HISTORY.in(lang) + users.get(Event.HISTORY).size()
+                + PremiumReportText.DROPS.in(lang) + users.get(Event.DROP).size()
+                + PremiumReportText.SELECTION.in(lang) + requests.size() + " / " + answered.size()
                 + " / " + requests.values().stream().filter(n -> n>1).count()
-                + "\nАктивны / дошли до дня\n" + activity
-                + announcementResults(since, now, trials, buyers)
-                + expiryResults(since, now, payments, days)
-                + "\n\nОпросы, отправленные за период"
-                + surveyResults("benefit", "Что понравилось", since)
-                + surveyResults("reason", "Почему не продлили", since);
+                + PremiumReportText.ACTIVITY.in(lang) + activity
+                + announcementResults(lang, since, now, trials, buyers)
+                + expiryResults(lang, since, now, payments, days)
+                + PremiumReportText.SURVEYS.in(lang)
+                + surveyResults(lang, "benefit", PremiumReportText.LIKED.in(lang), since)
+                + surveyResults(lang, "reason", PremiumReportText.REASON.in(lang), since);
     }
 
-    private String expiryResults(OffsetDateTime since, OffsetDateTime now, List<Payment> payments, int days) {
+    private String expiryResults(String lang, OffsetDateTime since, OffsetDateTime now, List<Payment> payments, int days) {
         var closed = now.minusDays(7);
         var from = days == 0 ? since : since.minusDays(7);
         var reminders = db.query("""
@@ -165,17 +170,17 @@ public class PremiumAnalytics {
                 SELECT COUNT(*) FROM premium_surveys WHERE question='expiry' AND sent_at IS NULL
                     AND attempts>=3 AND attempted_at BETWEEN ? AND ?
                 """, Integer.class, since, now);
-        return "\n\n📊 Напоминание об окончании пробного Premium"
-                + (failed == 0 ? "" : "\nНе доставлено после трёх попыток — " + failed)
-                + "\nПредварительно · отправки за выбранный период"
-                + (recent.sent == 0 ? " · отправок не было" : recent.summary() + "\nУже оплатили — " + ratio(recent.week, recent.sent))
-                + "\nИтог · отправки с " + (days == 0 ? "начала учёта" : from.toLocalDate()) + " по " + closed.toLocalDate() + " (UTC)"
-                + (completed.sent == 0 ? " · нет завершённых окон" : completed.summary()
-                + "\nЗа 24 ч — " + ratio(completed.day, completed.sent) + " · за 3 дня — " + ratio(completed.three, completed.sent)
-                + "\nКонверсия за 7 дней — " + ratio(completed.week, completed.sent)
-                + "\nИз них после нажатия — " + completed.viaClick + " · без нажатия — " + completed.withoutClick
-                + (completed.tracked == completed.sent ? "" : " · без отслеживания — " + (completed.week - completed.viaClick - completed.withoutClick))
-                + "\n🏦 Банк — " + completed.bank + " (" + completed.czk + " Kč) · ⭐ Stars — "
+        return PremiumReportText.EXPIRY.in(lang)
+                + (failed == 0 ? "" : PremiumReportText.FAILED.in(lang) + failed)
+                + PremiumReportText.RECENT.in(lang)
+                + (recent.sent == 0 ? PremiumReportText.NONE_SENT.in(lang) : recent.summary(lang) + PremiumReportText.PAID.in(lang) + ratio(lang, recent.week, recent.sent))
+                + PremiumReportText.FINAL.in(lang) + (days == 0 ? PremiumReportText.BEGINNING.in(lang) : from.toLocalDate()) + PremiumReportText.TO.in(lang) + closed.toLocalDate() + " (UTC)"
+                + (completed.sent == 0 ? PremiumReportText.INCOMPLETE.in(lang) : completed.summary(lang)
+                + PremiumReportText.HOURS.in(lang) + ratio(lang, completed.day, completed.sent) + PremiumReportText.THREE.in(lang) + ratio(lang, completed.three, completed.sent)
+                + PremiumReportText.WEEK.in(lang) + ratio(lang, completed.week, completed.sent)
+                + PremiumReportText.CLICKED.in(lang) + completed.viaClick + PremiumReportText.NO_CLICK.in(lang) + completed.withoutClick
+                + (completed.tracked == completed.sent ? "" : PremiumReportText.UNTRACKED.in(lang) + (completed.week - completed.viaClick - completed.withoutClick))
+                + PremiumReportText.BANK.in(lang) + completed.bank + " (" + completed.czk + " Kč) · ⭐ Stars — "
                 + (completed.week - completed.bank) + " (" + completed.stars + " ⭐)");
     }
 
@@ -201,17 +206,17 @@ public class PremiumAnalytics {
             else { bank++; czk += first.amount(); }
         }
 
-        String summary() {
-            return "\n📨 Отправлено — " + sent
-                    + "\n👆 Нажали «Продолжить Premium» — " + ratio(clicks, tracked);
+        String summary(String lang) {
+            return PremiumReportText.SENT.in(lang) + sent
+                    + PremiumReportText.RENEW.in(lang) + ratio(lang, clicks, tracked);
         }
     }
 
-    private static String ratio(int count, int total) {
-        return total == 0 ? "нет данных" : String.format(Locale.ROOT, "%d/%d (%.1f%%)", count, total, 100.0 * count / total);
+    private static String ratio(String lang, int count, int total) {
+        return total == 0 ? PremiumReportText.NO_DATA.in(lang) : String.format(Locale.ROOT, "%d/%d (%.1f%%)", count, total, 100.0 * count / total);
     }
 
-    private String announcementResults(OffsetDateTime since, OffsetDateTime now,
+    private String announcementResults(String lang, OffsetDateTime since, OffsetDateTime now,
                                        Map<Long, OffsetDateTime> trials, Set<Long> buyers) {
         record Recipient(long chat, String state, OffsetDateTime sent, Boolean offered, boolean clicked, boolean direct) {}
         var audience = db.query("""
@@ -220,8 +225,8 @@ public class PremiumAnalytics {
                 WHERE a.id=1 AND a.started_at>=?
                 """, (r,i) -> new Recipient(r.getLong(1), r.getString(2), r.getObject(3, OffsetDateTime.class),
                 r.getObject(4, Boolean.class), r.getBoolean(5), r.getBoolean(6)), since);
-        String header = "\n\n📢 Рассылка Premium";
-        if (audience.isEmpty()) return header + " · за период не запускалась";
+        String header = PremiumReportText.ANNOUNCEMENT.in(lang);
+        if (audience.isEmpty()) return header + PremiumReportText.NO_CAMPAIGN.in(lang);
         int sent = 0, failed = 0, tracked = 0, clicked = 0, offered = 0, started = 0;
         int direct = 0, standard = 0, paid = 0, day = 0, three = 0, week = 0, partial = 0;
         for (var user : audience) {
@@ -245,27 +250,27 @@ public class PremiumAnalytics {
             if (elapsed.compareTo(Duration.ofDays(3)) <= 0) three++;
             if (elapsed.compareTo(Duration.ofDays(7)) <= 0) week++;
         }
-        return header + " · с момента отправки каждому"
-                + "\nВ списке / отправлено / ошибок — " + audience.size() + " / " + sent + " / " + failed
-                + "\nНажали кнопку анонса — " + ratio(clicked, tracked)
-                + "\nАктивировали пробу после отправки — " + ratio(started, sent)
-                + "\nИз получивших предложение 7 дней — " + ratio(direct + standard, offered)
-                + "\nЧерез анонс / меню или команду — " + (tracked == 0 ? "нет данных" : direct + " / " + standard)
-                + (tracked < sent ? "\nСтарые отправки без учёта кликов — " + (sent - tracked)
-                + ", активаций без источника — " + (started - direct - standard) : "")
-                + "\nАктивации за 24 ч / 3 дня / 7 дней — " + day + " / " + three + " / " + week
-                + (partial > 0 ? "\nЕщё не прошло 7 дней у " + partial + " получателей" : "")
-                + "\nОплатили после активации — " + ratio(paid, started);
+        return header + PremiumReportText.SINCE_SEND.in(lang)
+                + PremiumReportText.AUDIENCE.in(lang) + audience.size() + " / " + sent + " / " + failed
+                + PremiumReportText.ANNOUNCEMENT_CLICK.in(lang) + ratio(lang, clicked, tracked)
+                + PremiumReportText.AFTER_SEND.in(lang) + ratio(lang, started, sent)
+                + PremiumReportText.OFFERED.in(lang) + ratio(lang, direct + standard, offered)
+                + PremiumReportText.ORIGIN.in(lang) + (tracked == 0 ? PremiumReportText.NO_DATA.in(lang) : direct + " / " + standard)
+                + (tracked < sent ? PremiumReportText.LEGACY.in(lang) + (sent - tracked)
+                + PremiumReportText.UNKNOWN.in(lang) + (started - direct - standard) : "")
+                + PremiumReportText.WINDOWS.in(lang) + day + " / " + three + " / " + week
+                + (partial > 0 ? PremiumReportText.PENDING.in(lang) + partial + PremiumReportText.RECIPIENTS.in(lang) : "")
+                + PremiumReportText.AFTER_TRIAL.in(lang) + ratio(lang, paid, started);
     }
 
-    private String surveyResults(String question, String title, OffsetDateTime since) {
+    private String surveyResults(String lang, String question, String title, OffsetDateTime since) {
         int[] votes = new int[5];
         var answers = db.queryForList("SELECT answer FROM premium_surveys WHERE question=? AND sent_at>=?",
                 Integer.class, question, since);
         for (var vote : answers) if (vote != null) votes[vote]++;
-        var result = new StringBuilder("\n\n").append(title).append(" · ответили ")
+        var result = new StringBuilder("\n\n").append(title).append(PremiumReportText.ANSWERS.in(lang))
                 .append(Arrays.stream(votes).sum()).append("/").append(answers.size());
-        var labels = TrialSurvey.options(question, "ru");
+        var labels = TrialSurvey.options(question, lang);
         for (int i=0; i<votes.length; i++) result.append("\n").append(labels[i]).append(" — ").append(votes[i]);
         return result.toString();
     }

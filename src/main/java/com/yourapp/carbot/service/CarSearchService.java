@@ -42,7 +42,7 @@ public class CarSearchService {
         UserFilterEntity filter = userFilterService.findByChatId(chatId).orElse(null);
 
         if (filter == null) {
-            log.debug("Search skipped: filter is null for chatId={}", chatId);
+
             return List.of();
         }
 

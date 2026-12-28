@@ -32,7 +32,7 @@ public class TelegramDeliveryService {
             sendTextOrThrow(chatId, text, keyboard);
             return true;
         } catch (Exception e) {
-            log.warn("Telegram text delivery failed chatId={}", chatId, e);
+            log.warn("Telegram text delivery failed type={}", e.getClass().getSimpleName());
             return false;
         }
     }
@@ -64,7 +64,7 @@ public class TelegramDeliveryService {
                     .build());
             return true;
         } catch (Exception e) {
-            log.debug("Telegram could not send image by URL chatId={} imageUrl={}", chatId, imageUrl, e);
+            log.debug("Telegram photo delivery failed type={}", e.getClass().getSimpleName());
             return false;
         }
     }
@@ -82,7 +82,7 @@ public class TelegramDeliveryService {
                     .build());
             return true;
         } catch (Exception e) {
-            log.debug("Telegram could not send downloaded image chatId={} source={}", chatId, car.getSource(), e);
+            log.debug("Telegram photo delivery failed type={}", e.getClass().getSimpleName());
             return false;
         } finally {
             if (tempFile != null) {

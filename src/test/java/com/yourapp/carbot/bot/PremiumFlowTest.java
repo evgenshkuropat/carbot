@@ -99,6 +99,80 @@ class PremiumFlowTest {
         bot.consume(update);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "ru,Начали пробу,Напоминание,Что понравилось",
+            "uk,Почали пробний період,Нагадування,Що сподобалося",
+            "cs,Zahájili zkušební období,Připomenutí,Co se líbilo",
+            "en,Started trial,Premium trial expiry reminder,What users liked"
+    })
+    void localizedPremiumScreensAndReports(String language, String trial, String reminder, String surveyTitle) {
+        profile.setLanguageCode(language);
+        db.update("UPDATE user_filters SET language_code=? WHERE chat_id=42", language);
+        for (String action : List.of("filter_premium", "premium:pay", "premium:trial", "premium:pick")) {
+            messages.remove(42L);
+            click(42, action);
+            assertScreen(42L, language, action);
+        }
+        var sent = OffsetDateTime.now().minusDays(8);
+        db.update("INSERT INTO premium_surveys(chat_id,question,attempted_at,sent_at,click_tracked) VALUES (42,'expiry',?,?,true)", sent, sent);
+        for (String period : List.of("7", "30", "0")) {
+            click(99, "premium_stats:" + period);
+            assertScreen(99L, language, "report" + period);
+            String report = messages.get(99L);
+            assertTrue(report.contains(trial) && report.contains(reminder) && report.contains(surveyTitle), report);
+            assertTrue(report.contains(TrialSurvey.options("reason", language)[0]));
+            assertEquals(List.of("premium_stats:7", "premium_stats:30", "premium_stats:0"), buttons.get(99L));
+        }
+    }
+
+    private void assertScreen(long chat, String language, String action) {
+        var text = messages.get(chat);
+        assertNotNull(text, action);
+        assertTrue(text.length() <= 4096 && !text.contains("null"), text);
+        var rows = keyboards.get(chat).getKeyboard();
+        assertFalse(rows.isEmpty());
+        for (var row : rows) {
+            for (var button : row) {
+                String label = button.getText();
+                assertFalse(label.isBlank());
+                assertTrue(label.codePointCount(0, label.length()) <= 36 / row.size(), label);
+                if (button.getCallbackData() != null)
+                    assertTrue(button.getCallbackData().getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 64);
+                if (language.equals("en") || language.equals("cs"))
+                    assertFalse(label.matches("(?s).*\\p{IsCyrillic}.*"), label);
+            }
+        }
+        if (language.equals("en") || language.equals("cs"))
+            assertFalse(text.matches("(?s).*\\p{IsCyrillic}.*"), text);
+        if (Boolean.getBoolean("preview.premium")) {
+            try {
+                var layout = new StringBuilder(text);
+                for (var row : rows) layout.append("\n[ ").append(row.stream().map(b -> b.getText())
+                        .collect(java.util.stream.Collectors.joining(" | "))).append(" ]");
+                java.nio.file.Files.writeString(java.nio.file.Path.of("target", language + "-" + action.replace(':','-') + ".txt"), layout);
+            } catch (java.io.IOException e) { throw new AssertionError(e); }
+        }
+    }
+
+    @Test void callbackLogsDoNotContainUserOrPayload() {
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(CarTelegramBot.class);
+        var logs = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            click(42, "filter_premium");
+            click(42, "premium:pay");
+            for (var event : logs.list) {
+                String line = event.getFormattedMessage();
+                assertFalse(line.contains("42") || line.contains("filter_premium") || line.contains("premium:pay"), line);
+            }
+        } finally {
+            logger.detachAppender(logs);
+            logs.stop();
+        }
+    }
+
     private OffsetDateTime until() {
         return db.queryForObject("SELECT MAX(premium_until) FROM premium_access WHERE chat_id=42", OffsetDateTime.class);
     }

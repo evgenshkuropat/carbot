@@ -44,14 +44,14 @@ public class TelegramSubscriberService {
 
         repository.save(entity);
 
-        log.info("Subscriber added chatId={}", chatId);
+        log.info("Subscriber added");
     }
 
     public void unsubscribe(Long chatId) {
 
         repository.deleteByChatId(chatId);
 
-        log.warn("Subscriber removed chatId={} (blocked bot)", chatId);
+        log.warn("Blocked subscriber removed");
     }
 
     public long countAllSubscribers() {

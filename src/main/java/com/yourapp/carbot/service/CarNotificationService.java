@@ -119,7 +119,7 @@ public class CarNotificationService {
             } catch (BotBlockedException blocked) {
                 queue.finish(chat, ids);
             } catch (RuntimeException failure) {
-                log.error("Notification batch failed; retaining unfinished jobs", failure);
+                log.error("Notification batch failed; retaining unfinished jobs type={}", failure.getClass().getSimpleName());
                 queue.retry(chat, ids);
             }
         }
@@ -149,7 +149,7 @@ public class CarNotificationService {
         if (filters.isEmpty()) return List.of();
         resetDailyCounterIfNeeded(subscriber);
         return cars.stream().filter(car -> filters.stream().anyMatch(filter ->
-                        logFilterDecision(subscriber.getChatId(), car, filter)))
+                        carFilterMatcher.matches(car, filter)))
                 .limit(Math.max(0, remainingNotificationsToday(subscriber))).toList();
     }
 
@@ -256,57 +256,6 @@ public class CarNotificationService {
                 safe(car.getLocation())).toLowerCase(Locale.ROOT);
     }
 
-    private boolean logFilterDecision(Long chatId, CarEntity car, UserFilterEntity filter) {
-        if (filter == null) {
-            log.debug("FILTER chatId={} title='{}' result=PASS reason=no_filter",
-                    chatId, safe(car.getTitle()));
-            return true;
-        }
-
-        FilterCheckResult check = carFilterMatcher.check(car, filter);
-
-        log.debug(
-                "FILTER chatId={} title='{}' result={} | " +
-                        "filter[carType={}, brand={}, modelQuery={}, maxPrice={}, location={}, maxMileage={}, fuelType={}, transmission={}, yearFrom={}] | " +
-                        "car[carType={}, brand={}, priceValue={}, location={}, mileage={}, fuelType={}, transmission={}, year={}] | " +
-                        "checks[carTypeOk={}, brandOk={}, modelOk={}, maxPriceOk={}, locationOk={}, mileageOk={}, fuelTypeOk={}, transmissionOk={}, yearOk={}]",
-                chatId,
-                safe(car.getTitle()),
-                check.result() ? "PASS" : "FAIL",
-
-                safe(filter.getCarType()),
-                safe(filter.getBrand()),
-                safe(filter.getModelQuery()),
-                filter.getMaxPrice(),
-                safe(filter.getLocation()),
-                filter.getMaxMileage(),
-                safe(filter.getFuelType()),
-                safe(filter.getTransmission()),
-                filter.getYearFrom(),
-
-                safe(car.getCarType()),
-                safe(car.getBrand()),
-                car.getPriceValue(),
-                safe(car.getLocation()),
-                car.getMileage(),
-                safe(car.getFuelType()),
-                safe(car.getTransmission()),
-                car.getYear(),
-
-                check.carTypeOk(),
-                check.brandOk(),
-                check.modelOk(),
-                check.maxPriceOk(),
-                check.locationOk(),
-                check.mileageOk(),
-                check.fuelTypeOk(),
-                check.transmissionOk(),
-                check.yearOk()
-        );
-
-        return check.result();
-    }
-
     private boolean sendCar(Long chatId, CarEntity car, String lang) {
         try {
             InlineKeyboardMarkup keyboard = buildOpenUrlKeyboard(car.getUrl(), lang);
@@ -314,9 +263,6 @@ public class CarNotificationService {
             String formatted = formatCarCard(car, lang);
             String caption = limitLength(formatted, MAX_CAPTION_LENGTH);
             String textMessage = limitLength(formatted, MAX_MESSAGE_LENGTH);
-
-            log.debug("Sending notification. chatId={} source={} title='{}'",
-                    chatId, safe(car.getSource()), safe(car.getTitle()));
 
             if (hasUsableImage(car.getImageUrl())) {
                 if (!carImageDownloadService.requiresDownload(car) && sendPhotoByUrl(chatId, car, caption, keyboard)) {
@@ -337,8 +283,7 @@ public class CarNotificationService {
 
             telegramDeliveryService.sendTextOrThrow(chatId, textMessage, keyboard);
 
-            log.info("Notification sent as text fallback after photo delivery failed. source={} chatId={} title='{}'",
-                    safe(car.getSource()), chatId, safe(car.getTitle()));
+            log.info("Notification sent as text fallback after photo delivery failed");
 
             return true;
 
@@ -347,8 +292,7 @@ public class CarNotificationService {
         } catch (Exception e) {
             removeBlockedSubscriber(chatId, e);
 
-            log.error("Failed to send car notification. chatId={}, url={}",
-                    chatId, safe(car.getUrl()), e);
+            log.error("Failed to send car notification type={}", e.getClass().getSimpleName());
 
             return false;
         }
@@ -366,7 +310,6 @@ public class CarNotificationService {
                     null
             );
 
-            log.debug("Sent digest notification. chatId={} cars={}", chatId, cars.size());
             return true;
 
         } catch (BotBlockedException e) {
@@ -374,7 +317,7 @@ public class CarNotificationService {
         } catch (Exception e) {
             removeBlockedSubscriber(chatId, e);
 
-            log.error("Failed to send digest notification. chatId={}", chatId, e);
+            log.error("Failed to send digest notification type={}", e.getClass().getSimpleName());
             return false;
         }
     }
@@ -458,16 +401,13 @@ public class CarNotificationService {
 
             telegramClient.execute(photo);
 
-            log.debug("Photo sent by URL. source={} chatId={} title='{}'",
-                    safe(car.getSource()), chatId, safe(car.getTitle()));
-
             return true;
 
         } catch (Exception e) {
             removeBlockedSubscriber(chatId, e);
 
             log.warn("Telegram could not fetch image by URL. source={} imageUrl={} carUrl={} reason={}",
-                    safe(car.getSource()), safe(car.getImageUrl()), safe(car.getUrl()), e.getMessage());
+                    safe(car.getSource()), safe(car.getImageUrl()), safe(car.getUrl()), e.getClass().getSimpleName());
 
             return false;
         }
@@ -497,16 +437,13 @@ public class CarNotificationService {
 
             telegramClient.execute(photo);
 
-            log.debug("Photo sent by download. source={} chatId={} title='{}'",
-                    safe(car.getSource()), chatId, safe(car.getTitle()));
-
             return true;
 
         } catch (Exception e) {
             removeBlockedSubscriber(chatId, e);
 
             log.warn("Failed to send downloaded image. source={} imageUrl={} carUrl={} reason={}",
-                    safe(car.getSource()), safe(car.getImageUrl()), safe(car.getUrl()), e.getMessage());
+                    safe(car.getSource()), safe(car.getImageUrl()), safe(car.getUrl()), e.getClass().getSimpleName());
 
             return false;
 
@@ -550,16 +487,13 @@ public class CarNotificationService {
 
             telegramClient.execute(photo);
 
-            log.debug("Placeholder photo sent. source={} chatId={} title='{}'",
-                    safe(car.getSource()), chatId, safe(car.getTitle()));
-
             return true;
 
         } catch (Exception e) {
             removeBlockedSubscriber(chatId, e);
 
             log.warn("Failed to send placeholder photo. source={} title='{}' reason={}",
-                    safe(car.getSource()), safe(car.getTitle()), e.getMessage());
+                    safe(car.getSource()), safe(car.getTitle()), e.getClass().getSimpleName());
 
             return false;
 
@@ -886,7 +820,7 @@ public class CarNotificationService {
 
             subscriberRepository.deleteByChatId(chatId);
 
-            log.warn("Subscriber removed because bot was blocked. chatId={}", chatId);
+            log.warn("Blocked subscriber removed");
 
             throw new BotBlockedException();
         }

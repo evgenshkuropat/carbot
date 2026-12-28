@@ -162,7 +162,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                     ok = adminChatIds.stream().anyMatch(id -> id > 0)
                             && stars.checkout(q.getFrom().getId(), q.getInvoicePayload(), q.getTotalAmount(), q.getCurrency());
                 } catch (RuntimeException e) {
-                    log.error("Stars checkout failed", e);
+                    log.error("Stars checkout failed type={}", e.getClass().getSimpleName());
                 }
                 var answer = org.telegram.telegrambots.meta.api.methods.AnswerPreCheckoutQuery.builder()
                         .preCheckoutQueryId(q.getId()).ok(ok);
@@ -295,7 +295,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             );
 
         } catch (Exception e) {
-            log.error("Failed to process Telegram update updateId={}", update.getUpdateId(), e);
+            log.error("Failed to process Telegram update type={}", e.getClass().getSimpleName());
         }
     }
 
@@ -319,7 +319,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                         .forEach(id -> sendStarReview(id, request)));
             }
         } catch (Exception e) {
-            log.error("Stars reconciliation failed; will retry on next run", e);
+            log.error("Stars reconciliation failed; will retry on next run type={}", e.getClass().getSimpleName());
         }
     }
 
@@ -810,12 +810,13 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
     }
 
     private void showPremiumStats(long chat, int days) {
+        var language = lang(chat);
         var row = new org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow();
         for (int period : new int[]{7, 30, 0}) {
-            row.addAll(PremiumAccess.button(period == 0 ? BotActions.label(lang(chat), "Всё время", "Увесь час", "Celkem", "All time") : period + " " + BotActions.label(lang(chat), "дней", "днів", "dní", "days"),
+            row.addAll(PremiumAccess.button(period == 0 ? BotActions.label(language, "Всё время", "Увесь час", "Celkem", "All time") : period + " " + BotActions.label(language, "дней", "днів", "dní", "days"),
                     "premium_stats:" + period).getKeyboard().get(0));
         }
-        sendMessage(chat, analytics.report(days), InlineKeyboardMarkup.builder().keyboard(List.of(row)).build());
+        sendMessage(chat, analytics.report(days, language), InlineKeyboardMarkup.builder().keyboard(List.of(row)).build());
     }
 
     private boolean paymentPending(long chat) {
@@ -903,7 +904,8 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             rows.addAll(PremiumAccess.button("⬅️", "premium:pay").getKeyboard());
             sendMessage(chat, "💎 AutoCZ Premium · " + method.label() + "\n\n" + copy.instructions()
                     + (method.online() ? "" : "\n\n" + method.destination())
-                    + "\nVariabilní symbol (VS) " + request.id(),
+                    + "\n" + BotActions.label(lang(chat), "Код платежа (VS)", "Код платежу (VS)",
+                            "Variabilní symbol (VS)", "Payment reference (VS)") + " " + request.id(),
                     InlineKeyboardMarkup.builder().keyboard(rows).build());
         }
     }
@@ -921,7 +923,6 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         }
         if (!data.startsWith("nav:confirm:")) prompts.remove(chatId);
         selection.cancelInput(chatId);
-        if (!data.startsWith("survey:")) log.info("BOT CALLBACK chatId={} data={}", chatId, data);
         String callbackId = update.getCallbackQuery().getId();
 
         answerCallback(callbackId);
@@ -1316,7 +1317,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
             return;
         }
 
-        log.warn("BOT CALLBACK unknown chatId={} data={}", chatId, data);
+        log.warn("BOT CALLBACK unknown");
         showCurrentFilter(chatId);
     }
 
@@ -1424,13 +1425,14 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
 
     private void handleEditFieldSafely(Long chatId, String field) {
         try {
-            log.info("BOT FILTER FIELD chatId={} field={}", chatId, field);
             handleEditField(chatId, field);
         } catch (Exception e) {
-            log.error("BOT FILTER FIELD failed chatId={} field={}", chatId, field, e);
+            log.error("BOT FILTER FIELD failed type={}", e.getClass().getSimpleName());
             sendMessage(
                     chatId,
-                    "Не смог открыть настройку фильтра. Поле: " + field,
+                    BotActions.label(lang(chatId), "Не удалось открыть настройку фильтра.",
+                            "Не вдалося відкрити налаштування фільтра.", "Nastavení filtru se nepodařilo otevřít.",
+                            "Could not open filter settings."),
                     keyboardFactory.myFilterEditFieldsKeyboard(lang(chatId))
             );
         }
@@ -2189,7 +2191,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         try {
             startSellFlow(chatId);
         } catch (Exception e) {
-            log.error("SELL FLOW start failed chatId={}", chatId, e);
+            log.error("SELL FLOW start failed type={}", e.getClass().getSimpleName());
             sendMessage(chatId, switch (lang(chatId)) {
                 case "ru" -> "Не удалось запустить добавление авто.";
                 case "uk" -> "Не вдалося запустити додавання авто.";
@@ -2520,8 +2522,6 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         }
         sendMessage(adminChatId, approve ? "Схвалено." : "Відхилено.");
         if (car.getOwnerChatId() != null) {
-            log.info("USER LISTING notifying ownerChatId={} carId={} status={}",
-                    car.getOwnerChatId(), car.getId(), car.getListingStatus());
             sendMessage(car.getOwnerChatId(), approve ? listingApprovedText(car.getOwnerChatId()) : listingRejectedText(car.getOwnerChatId()));
         }
     }
@@ -2548,7 +2548,6 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         );
 
         for (Long adminChatId : adminChatIds) {
-            log.info("USER LISTING notifying adminChatId={} carId={}", adminChatId, car.getId());
             sendCarMessage(adminChatId, car, text, keyboardFactory.sellAdminReviewKeyboard(lang(adminChatId), car.getId()));
         }
     }
@@ -3430,7 +3429,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         try {
             telegramClient.execute(answer);
         } catch (Exception e) {
-            log.warn("Could not acknowledge Telegram callback callbackId={}", callbackId, e);
+            log.warn("Could not acknowledge Telegram callback type={}", e.getClass().getSimpleName());
         }
     }
 
@@ -3842,64 +3841,66 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         }
     }
 
-    private String parserQuality(LocalDateTime since) {
+    private String parserQuality(LocalDateTime since, String lang) {
         var groups = carRepository.findAllByListingStatusAndCreatedAtAfterOrderByCreatedAtDesc("ACTIVE", since)
                 .stream().filter(car -> car.getSource() != null && !"USER".equals(car.getSource()))
                 .collect(java.util.stream.Collectors.groupingBy(CarEntity::getSource, java.util.TreeMap::new,
                         java.util.stream.Collectors.toList()));
-        var text = new StringBuilder("📊 Якість даних за 24 години\nНові активні авто з усіма полями / усього");
+        var text = new StringBuilder(BotActions.label(lang, "📊 Качество данных за 24 часа\nНовые активные авто со всеми полями / всего", "📊 Якість даних за 24 години\nНові активні авто з усіма полями / усього", "📊 Kvalita dat za 24 hodin\nNová aktivní auta s úplnými údaji / celkem", "📊 Data quality over 24 hours\nNew active cars with all fields / total"));
         groups.forEach((source, cars) -> {
             int complete = 0;
             var missing = new java.util.TreeMap<String, Integer>();
             for (var car : cars) {
-                var fields = missingFilterFields(car);
+                var fields = missingFilterFields(car, lang);
                 if (fields.isEmpty()) complete++;
                 fields.forEach(field -> missing.merge(field, 1, Integer::sum));
             }
             text.append("\n• ").append(formatAdminSource(source)).append(" — ").append(complete)
                     .append("/").append(cars.size()).append(" (").append(Math.round(100.0 * complete / cars.size())).append("%)");
             if (!missing.isEmpty()) {
-                text.append("\n  Бракує: ").append(missing.entrySet().stream()
-                        .map(e -> e.getKey() + " " + e.getValue()).collect(java.util.stream.Collectors.joining(", ")));
+                text.append(BotActions.label(lang, "\n  Не хватает: ", "\n  Бракує: ", "\n  Chybí: ", "\n  Missing: ")).append(missing.entrySet().stream()
+                        .map(e -> e.getKey() + " " + e.getValue() + " (" + Math.round(100.0 * e.getValue() / cars.size()) + "%)").collect(java.util.stream.Collectors.joining(", ")));
             }
         });
-        if (groups.isEmpty()) text.append("\nНемає нових авто");
+        if (groups.isEmpty()) text.append(BotActions.label(lang, "\nНет новых авто", "\nНемає нових авто", "\nŽádná nová auta", "\nNo new cars"));
         var links = carRepository.linkSummary(java.time.OffsetDateTime.now().minusHours(24));
         if (!links.isEmpty()) {
-            text.append("\n\n🔗 Остання перевірка кожного посилання за 24 год");
+            text.append(BotActions.label(lang, "\n\n🔗 Последняя проверка каждой ссылки за 24 ч", "\n\n🔗 Остання перевірка кожного посилання за 24 год", "\n\n🔗 Poslední kontrola každého odkazu za 24 h", "\n\n🔗 Latest check per link in 24 hours"));
             for (var row : links) {
-                text.append("\n• ").append(formatAdminSource(row.getSource())).append(" — перевірено ")
-                        .append(row.getTotal()).append(", з ціною ").append(row.getVerified())
-                        .append(", знято ").append(row.getExpired());
+                text.append("\n• ").append(formatAdminSource(row.getSource())).append(BotActions.label(lang, " — проверено ", " — перевірено ", " — zkontrolováno ", " — checked "))
+                        .append(row.getTotal()).append(BotActions.label(lang, ", с ценой ", ", з ціною ", ", s cenou ", ", priced ")).append(row.getVerified())
+                        .append(BotActions.label(lang, ", снято ", ", знято ", ", staženo ", ", removed ")).append(row.getExpired());
             }
         }
         return text.toString();
     }
 
     private void handleAdminIncomplete(Long chatId) {
+        String lang = lang(chatId);
         if (!isAdmin(chatId)) {
-            sendMessage(chatId, "Доступ до адмін-панелі заборонено.");
+            sendMessage(chatId, BotActions.label(lang, "Доступ запрещён.", "Доступ до адмін-панелі заборонено.", "Přístup odepřen.", "Access denied."));
             return;
         }
 
         var since = LocalDateTime.now().minusHours(24);
-        sendMessage(chatId, parserQuality(since));
+        sendMessage(chatId, parserQuality(since, lang));
         AdminDashboardService.IncompleteCars incomplete = adminDashboardService.incompleteFilterCars(since);
         if (incomplete.cars().isEmpty()) {
-            sendMessage(chatId, "✅ Авто з неповними даними фільтрів не знайдено.");
+            sendMessage(chatId, BotActions.label(lang, "✅ У всех авто заполнены поля фильтра.", "✅ Авто з неповними даними фільтрів не знайдено.", "✅ U všech aut jsou údaje pro filtry úplné.", "✅ All cars have complete filter data."));
             return;
         }
 
-        StringBuilder text = new StringBuilder("🧩 Авто з неповними даними фільтрів\n")
-                .append("За останні 24 год: ").append(incomplete.total())
-                .append(" · показано останні авто (до 30):\n\n");
+        StringBuilder text = new StringBuilder(BotActions.label(lang, "🧩 Авто с неполными данными фильтра\n", "🧩 Авто з неповними даними фільтрів\n", "🧩 Auta s neúplnými údaji pro filtry\n", "🧩 Cars with missing filter data\n"))
+                .append(BotActions.label(lang, "За последние 24 ч: ", "За останні 24 год: ", "Za posledních 24 h: ", "Last 24 hours: ")).append(incomplete.total())
+                .append(BotActions.label(lang, " · последние авто (до 30)\n\n", " · показано останні авто (до 30):\n\n", " · nejnovější auta (až 30)\n\n", " · up to 30 latest cars\n\n"));
 
         for (CarEntity car : incomplete.cars()) {
             String entry = "• " + formatAdminSource(car.getSource()) + " — " + formatTitleForAdmin(car.getTitle())
-                    + "\n  бракує: " + String.join(", ", missingFilterFields(car))
+                    + BotActions.label(lang, "\n  не хватает: ", "\n  бракує: ", "\n  chybí: ", "\n  missing: ") + String.join(", ", missingFilterFields(car, lang))
                     + "\n  " + car.getUrl() + "\n\n";
             if (text.length() + entry.length() > 3_800) {
-                break;
+                sendMessage(chatId, text.toString().trim());
+                text.setLength(0);
             }
             text.append(entry);
         }
@@ -3907,15 +3908,15 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
         sendMessage(chatId, text.toString().trim());
     }
 
-    private List<String> missingFilterFields(CarEntity car) {
+    private List<String> missingFilterFields(CarEntity car, String lang) {
         List<String> missing = new ArrayList<>();
-        if (safeOrNull(car.getBrand()) == null) missing.add("марка");
-        if (safeOrNull(car.getCarType()) == null) missing.add("кузов");
-        if (safeOrNull(car.getFuelType()) == null) missing.add("паливо");
-        if (safeOrNull(car.getTransmission()) == null) missing.add("коробка");
-        if (car.getYear() == null) missing.add("рік");
-        if (car.getMileage() == null) missing.add("пробіг");
-        if (safeOrNull(car.getLocation()) == null) missing.add("локація");
+        if (safeOrNull(car.getBrand()) == null) missing.add(BotActions.label(lang, "марка", "марка", "značka", "make"));
+        if (safeOrNull(car.getCarType()) == null) missing.add(BotActions.label(lang, "кузов", "кузов", "karoserie", "body"));
+        if (safeOrNull(car.getFuelType()) == null) missing.add(BotActions.label(lang, "топливо", "паливо", "palivo", "fuel"));
+        if (safeOrNull(car.getTransmission()) == null) missing.add(BotActions.label(lang, "коробка", "коробка", "převodovka", "transmission"));
+        if (car.getYear() == null) missing.add(BotActions.label(lang, "год", "рік", "rok", "year"));
+        if (car.getMileage() == null) missing.add(BotActions.label(lang, "пробег", "пробіг", "nájezd", "mileage"));
+        if (safeOrNull(car.getLocation()) == null) missing.add(BotActions.label(lang, "место", "локація", "lokalita", "location"));
         return missing;
     }
 
