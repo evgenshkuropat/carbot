@@ -82,7 +82,7 @@ public class CarStorageService {
             }
         }
 
-        int alreadyExistingCount = existingByUrl.size();
+        int alreadyExistingCount = 0;
         int invalidCount = 0;
         int updatedCount = 0;
         Map<String, Integer> invalidBySource = new LinkedHashMap<>();
@@ -119,6 +119,7 @@ public class CarStorageService {
             }
 
             if (existing != null) {
+                alreadyExistingCount++;
                 boolean changed = enrichExisting(existing, car, priceValue);
                 changed |= existing.confirmImportedListing();
 
@@ -875,10 +876,13 @@ public class CarStorageService {
 
     private String normalizeTransmission(String transmission, String title, String fuelType) {
         if (LexusHybridModel.bodyType(title) != null) return "AUTOMATIC";
-        String lower = (safe(transmission) + " " + safe(title)).toLowerCase(Locale.ROOT);
+        String titleOnly = TransmissionText.withoutEquipment(safe(title).toLowerCase(Locale.ROOT));
+        String lower = safe(transmission).toLowerCase(Locale.ROOT) + " " + titleOnly;
         String tokens = " " + lower.replaceAll("[^a-z0-9]+", " ") + " ";
 
-        if (containsAny(tokens, " 6mt ", " 5mt ", " mt ", " 6rychl ", " 6ti ", " mt6 ", " m6 ", " 6m ", " 6mp ")
+        if (containsAny(tokens, " dsg ", " dct ", " cvt ", " eat8 ", " eat6 ")) return "AUTOMATIC";
+        if (containsAny(tokens, " 6mt ", " 5mt ", " mt ", " 6rychl ", " 6ti ", " mt6 ", " 6m ", " 6mp ")
+                || (tokens.contains(" m6 ") && !tokens.contains(" bmw "))
                 || containsAny(lower, "manual", "manuál", "manuální", "manuÄ‚Ë‡l", "manualni", "manuÄ‚Ë‡lnÄ‚Â­", "6ti rychl", "6 rychl", "6ti rychlost", "6 rychlost")) {
             if (lower.contains("silverado")
                     && !containsAny(lower, "manual", "manuĂ„â€šĂ‹â€ˇl", "manualni", " man. ", " 5mt ", " 6mt ", "6ti rychl", "6 rychl")) {
@@ -887,7 +891,6 @@ public class CarStorageService {
             return "MANUAL";
         }
 
-        String titleOnly = safe(title).toLowerCase(Locale.ROOT);
         if (Pattern.compile("\\baudi\\s+q8\\b\\W*55\\s*tfsi\\b").matcher(titleOnly).find()) {
             return "AUTOMATIC";
         }
@@ -996,10 +999,6 @@ public class CarStorageService {
 
         if (containsAny(words, " volkswagen up ", " vw up ", " bmw i3s ", " bmw i3 i3s ", " bmw i3 120ah ", " bmw i3 120 ah ")) {
             return "HATCHBACK";
-        }
-
-        if (words.contains(" opel astra ") && words.contains(" sports tourer ")) {
-            return "WAGON";
         }
 
         if (words.contains(" outlander ")) {

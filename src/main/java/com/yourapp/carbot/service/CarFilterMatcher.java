@@ -794,7 +794,7 @@ public class CarFilterMatcher {
         String carTransmission = normalizeToken(car.getTransmission());
         String wanted = normalizeToken(wantedTransmission);
         String fuelType = normalizeToken(car.getFuelType());
-        String title = " " + normalizeText(car.getTitle()) + " ";
+        String title = " " + TransmissionText.withoutEquipment(normalizeText(car.getTitle())) + " ";
 
         if ("AUTOMATIC".equals(wanted)) {
             if ("ELECTRIC".equals(fuelType)) {

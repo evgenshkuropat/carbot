@@ -11,6 +11,20 @@ class CarFilterMatcherTest {
     private final CarFilterMatcher matcher = new CarFilterMatcher();
 
     @Test
+    void filtersLegacyInsigniaByBodyAndIgnoresClimateControl() {
+        var filter = new UserFilterEntity();
+        var car = car("Opel Insignia B Sports Tourer AUT KLIMA", "SEDAN");
+        filter.setCarType("SEDAN");
+        assertThat(matcher.matches(car, filter)).isFalse();
+        filter.setCarType("WAGON");
+        assertThat(matcher.matches(car, filter)).isTrue();
+        filter.setTransmission("AUTOMATIC");
+        assertThat(matcher.matches(car, filter)).isFalse();
+        car.setTransmission("AUTOMATIC");
+        assertThat(matcher.matches(car, filter)).isTrue();
+    }
+
+    @Test
     void correctsLegacyIx20EvenWhenTheListingSaysSuv() {
         UserFilterEntity filter = new UserFilterEntity();
         filter.setBrand("HYUNDAI");

@@ -1,5 +1,6 @@
 package com.yourapp.carbot.service;
 
+import org.jsoup.Jsoup;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
@@ -9,6 +10,87 @@ import static org.assertj.core.api.Assertions.assertThat;
 class SbazarParserTest {
 
     private final SbazarParser parser = new SbazarParser();
+
+    @Test
+    void parsesSpecificProductRatherThanRecommendationsAndSlug() {
+        var doc = Jsoup.parse("""
+                <h1>OPEL INSIGNIA B 2.0 CDTi,SPORTS TOURER,BUSINESS.</h1>
+                <script type="application/ld+json">{"@type":"WebPage","description":"rok 2024"}</script>
+                <script type="application/ld+json">
+                {"@type":"Product","name":"OPEL INSIGNIA B 2.0 CDTi,SPORTS TOURER,BUSINESS.",
+                 "offers":{"price":"255000.00","priceCurrency":"CZK"},
+                 "description":"Sports Tourer,03/2019,138075km,1956ccm,125KW,E+TK 09/2028,6-kvalt. Automatické svícení"}
+                </script>
+                <aside><div class="description">DSG rok 2022 najeto 5000 km</div></aside>
+                """);
+        var car = parser.parseDetail(doc, "https://www.sbazar.cz/inzerat/123456-old-dsg-2017-7000km").car();
+        assertThat(car.getPriceValue()).isEqualTo(255000);
+        assertThat(car.getYear()).isEqualTo(2019);
+        assertThat(car.getCarType()).isEqualTo("WAGON");
+        assertThat(car.getTransmission()).isEqualTo("MANUAL");
+        assertThat(car.getMileage()).isEqualTo(138075);
+        assertThat(car.getFuelType()).isEqualTo("DIESEL");
+    }
+
+    @Test
+    void fallsBackToMetadataAndLabeledFields() {
+        var doc = Jsoup.parse("""
+                <h1>Škoda Octavia Combi RS</h1>
+                <script type="application/ld+json">{bad}</script>
+                <meta name="description" content="Cena 97 540 Kč. Popis: Rok výroby: 11/06/2019
+                 Najeto: 86.000 km Převodovka: Automatická Počet míst: 5 Druh paliva: Nafta">
+                """);
+        var car = parser.parseDetail(doc, "https://www.sbazar.cz/inzerat/123456-octavia").car();
+        assertThat(car.getYear()).isEqualTo(2019);
+        assertThat(car.getMileage()).isEqualTo(86000);
+        assertThat(car.getTransmission()).isEqualTo("AUTOMATIC");
+        assertThat(car.getFuelType()).isEqualTo("DIESEL");
+        assertThat(car.getPriceValue()).isEqualTo(97540);
+    }
+
+    @Test
+    void recoversDealerYearsWithoutUsingInspectionServiceOrPublicationDates() throws Exception {
+        assertThat(resolveYear("duster e+tk 05/2027", "77kw, e+tk 05/2027, 131257km, 10/2011, 1598cm3")).isEqualTo(2011);
+        assertThat(resolveYear("fiat", "r.v.2009 ,najeto 125 tis.km ,stk do 5/2027")).isEqualTo(2009);
+        assertThat(resolveYear("golf", "r.v 2012, stk do 12/2028")).isEqualTo(2012);
+        assertThat(resolveYear("superb", "vyrobeno: 2016, dovoz 2023")).isEqualTo(2016);
+        assertThat(resolveYear("peugeot e-2008", "prvni registrace 09/2021")).isEqualTo(2021);
+        assertThat(resolveYear("punto", "77kw, stk 05/2023, servis 03/2022, vlozeno 09/2024")).isNull();
+        assertThat(resolveYear("duster tk 05/2023", "zaruka do roku 2024")).isNull();
+        assertThat(resolveYear("citroen 1998 ccm", "bez udaju")).isNull();
+    }
+
+    @Test
+    void distinguishesGearboxFromEquipmentAndSeatCount() throws Exception {
+        assertThat(resolveTransmission("t6 aut.klima,9-mist", "klimatizace aut.", "DIESEL")).isEqualTo("-");
+        assertThat(resolveTransmission("space star", "klimatizace man. automaticke sviceni", "PETROL")).isEqualTo("-");
+        assertThat(resolveTransmission("bmw m5", "aut. zadni sterac", "PETROL")).isEqualTo("-");
+        assertThat(resolveTransmission("tiguan 5mist", "prevodovka: automat 7 st.", "PETROL")).isEqualTo("AUTOMATIC");
+        assertThat(resolveTransmission("yeti", "automaticka dvouzonova klimatizace", "PETROL")).isEqualTo("-");
+        assertThat(resolveTransmission("kodiaq 6-kvalt", "", "DIESEL")).isEqualTo("MANUAL");
+        assertThat(resolveTransmission("kodiaq", "manual nebo dsg", "DIESEL")).isEqualTo("-");
+    }
+
+    @Test
+    void recognizesDecemberBrandFuelAndOdometerFormats() throws Exception {
+        assertThat(detectBrand("mitshubishi space star 1.0i")).isEqualTo("MITSUBISHI");
+        assertThat(resolveFuelType("fiat grande punto 1,2 8v (48kw)", "")).isEqualTo("PETROL");
+        assertThat(resolveFuelType("skoda superb 2", "obsah 2tdi 103 kw")).isEqualTo("DIESEL");
+        assertThat(extractMileage("stav tachometru: 123 456")).isEqualTo(123456);
+        assertThat(extractMileage("72t.km")).isEqualTo(72000);
+        assertThat(extractMileage("2019 125 000km")).isEqualTo(125000);
+        assertThat(extractMileage("cena 125 tis. kc")).isNull();
+    }
+
+    @Test
+    void skipsUnavailableListingsAndIgnoresUnrelatedPrices() {
+        for (String status : new String[]{"PŘIPRAVUJEME", "Rezervováno", "REZERVACE", "Zálohováno"}) {
+            var doc = Jsoup.parse("<h1>VW Polo*" + status + "</h1>");
+            assertThat(parser.parseDetail(doc, "https://www.sbazar.cz/inzerat/123456").reason()).isEqualTo("unavailable_listing");
+        }
+        var doc = Jsoup.parse("<h1>Opel Insignia 2.0</h1><aside><span class='price'>100000 Kč</span></aside>");
+        assertThat(parser.parseDetail(doc, "https://www.sbazar.cz/inzerat/123456").reason()).isEqualTo("missing_price");
+    }
 
     @Test
     void keepsVehicleYearBeforeSeparateInspectionClause() throws Exception {

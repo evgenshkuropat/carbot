@@ -1,5 +1,8 @@
 package com.yourapp.carbot.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yourapp.carbot.service.dto.CarDto;
 import jakarta.annotation.PostConstruct;
 import org.jsoup.Connection;
@@ -30,6 +33,7 @@ import java.util.regex.Pattern;
 public class SbazarParser implements CarSourceParser {
 
     private static final Logger log = LoggerFactory.getLogger(SbazarParser.class);
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private static final String BASE_HOST = "https://www.sbazar.cz";
     private static final String BASE_LIST_URL = BASE_HOST + "/170-osobni-auta";
@@ -41,9 +45,9 @@ public class SbazarParser implements CarSourceParser {
 
     private static final Pattern PRICE_PATTERN = Pattern.compile("(?i)(\\d[\\d\\s.]{2,})\\s*(?:k\\u010d|kc|czk)");
     private static final Pattern YEAR_PATTERN = Pattern.compile("\\b(19\\d{2}|20\\d{2})\\b");
-    private static final Pattern MILEAGE_KM_PATTERN = Pattern.compile("(?i)(\\d[\\d\\s.]{2,})\\s*(?:km|kilometru)");
-    private static final Pattern MILEAGE_NAJETO_PATTERN = Pattern.compile("(?i)(?:najeto|najezd)\\s*(\\d[\\d\\s.]{2,})\\s*(?:km|kilometru)?");
-    private static final Pattern MILEAGE_TIS_PATTERN = Pattern.compile("(?i)\\b(\\d{2,3})\\s*(?:tis\\.?|tkm)\\b");
+    private static final Pattern MILEAGE_KM_PATTERN = Pattern.compile("(?i)\\b(\\d{1,3}[ .]\\d{3}|\\d{4,7})\\s*(?:km|kilometru)\\b");
+    private static final Pattern MILEAGE_NAJETO_PATTERN = Pattern.compile("(?i)\\b(?:najeto|najezd(?:em)?|stav tachometru|tachometr)\\s*[:=-]?\\s*(\\d{1,3}[ .]\\d{3}|\\d{4,7})\\b(?!\\s*(?:tis|tkm))");
+    private static final Pattern MILEAGE_TIS_PATTERN = Pattern.compile("(?i)\\b(\\d{2,3})\\s*(?:tis\\.?|t\\.?\\s*km)\\b(?!\\s*\\.?\\s*(?:kc|czk|eur))");
 
     @PostConstruct
     public void init() {
@@ -118,16 +122,17 @@ public class SbazarParser implements CarSourceParser {
             } catch (Exception e) {
                 stats.parseException++;
                 log.debug("SBAZAR SKIP url={} reason=parse_exception error={}", url, e.toString());
+            } finally {
+                sleepQuietly(DETAIL_DELAY_MS);
             }
-
-            sleepQuietly(DETAIL_DELAY_MS);
         }
 
         log.info("SBAZAR parsed {} cars", cars.size());
-        log.info("SBAZAR SUMMARY parsed={} list_fetch_failed={} broken_listing={} non_car_listing={} demand_listing={} commercial_vehicle={} cheap_low_quality_listing={} missing_price={} invalid_price={} parse_exception={}",
+        log.info("SBAZAR SUMMARY parsed={} list_fetch_failed={} broken_listing={} unavailable_listing={} non_car_listing={} demand_listing={} commercial_vehicle={} cheap_low_quality_listing={} missing_price={} invalid_price={} parse_exception={}",
                 stats.parsed,
                 stats.listFetchFailed,
                 stats.brokenListing,
+                stats.unavailableListing,
                 stats.nonCarListing,
                 stats.demandListing,
                 stats.commercialVehicle,
@@ -140,9 +145,14 @@ public class SbazarParser implements CarSourceParser {
     }
 
     private ParseResult parseDetail(String url) throws Exception {
-        Document doc = connect(url).get();
+        return parseDetail(connect(url).get(), url);
+    }
+
+    ParseResult parseDetail(Document doc, String url) {
+        JsonNode product = listingProduct(doc);
         String title = firstNonBlank(
                 textOf(doc, "h1"),
+                product.path("name").asText(""),
                 attrOf(doc, "meta[property=og:title]", "content"),
                 doc.title()
         );
@@ -152,9 +162,10 @@ public class SbazarParser implements CarSourceParser {
             return ParseResult.skip("broken_listing", title);
         }
 
-        String listingText = extractListingText(doc);
-        String pageText = doc.text();
-        String searchable = asciiSearchText(title + " " + listingText + " " + url);
+        String titleText = asciiSearchText(title);
+        if (containsAny(titleText, "pripravujeme", "rezervovano", "rezervace", "zalohovano")) {
+            return ParseResult.skip("unavailable_listing", title);
+        }
         String listingIdentity = asciiSearchText(title + " " + url);
 
         if (looksDemandListing(listingIdentity)) {
@@ -169,7 +180,11 @@ public class SbazarParser implements CarSourceParser {
             return ParseResult.skip("commercial_vehicle", title);
         }
 
-        Integer priceValue = extractPriceValue(doc, pageText);
+        JsonNode offer = product.path("offers");
+        if (offer.path("priceCurrency").isTextual() && !"CZK".equalsIgnoreCase(offer.path("priceCurrency").asText())) {
+            return ParseResult.skip("invalid_price", title);
+        }
+        Integer priceValue = extractPriceValue(doc, offer);
         if (priceValue == null) {
             log.debug("SBAZAR PRICE NOT FOUND url={} title={}", url, safeLog(title));
             return ParseResult.skip("missing_price", title);
@@ -195,17 +210,34 @@ public class SbazarParser implements CarSourceParser {
         car.setLocation(outputLocation);
         car.setUrl(url);
         car.setImageUrl(extractImageUrl(doc));
-        String identityText = asciiSearchText(title + " " + url);
-        String scopedText = asciiSearchText(title + " " + listingText + " " + url);
+        String description = product.path("description").asText("");
+        if (description.isBlank()) description = extractListingText(doc);
+        String scopedText = asciiSearchText(description);
 
-        car.setBrand(firstDetected(detectBrand(identityText), detectBrand(scopedText)));
-        car.setYear(resolveYear(asciiSearchText(title), scopedText));
-        car.setMileage(firstInteger(extractMileage(identityText), extractMileage(scopedText)));
-        car.setFuelType(resolveFuelType(identityText, scopedText));
-        car.setTransmission(resolveTransmission(identityText, scopedText, car.getFuelType()));
-        car.setCarType(resolveCarType(identityText, scopedText));
+        car.setBrand(firstDetected(detectBrand(listingIdentity), detectBrand(scopedText)));
+        car.setYear(resolveYear(titleText, scopedText));
+        car.setMileage(firstInteger(extractMileage(titleText), extractMileage(scopedText)));
+        car.setFuelType(resolveFuelType(titleText, scopedText));
+        car.setTransmission(resolveTransmission(titleText, scopedText, car.getFuelType()));
+        car.setCarType(resolveCarType(titleText, scopedText));
 
         return ParseResult.car(car, title);
+    }
+
+    private JsonNode listingProduct(Document doc) {
+        String heading = cleanTitle(textOf(doc, "h1"));
+        for (Element script : doc.select("script[type=application/ld+json]")) {
+            try {
+                JsonNode node = JSON.readTree(script.data());
+                if (node != null && "Product".equals(node.path("@type").asText())
+                        && (heading == null || heading.equalsIgnoreCase(normalizeText(node.path("name").asText())))) {
+                    return node;
+                }
+            } catch (JsonProcessingException ignored) {
+                // Fall back to the listing metadata when the JSON-LD is malformed.
+            }
+        }
+        return JSON.createObjectNode();
     }
 
     private String extractListingText(Document doc) {
@@ -217,14 +249,13 @@ public class SbazarParser implements CarSourceParser {
         String[] selectors = {
                 "[data-testid*=description]",
                 "[data-testid*=parameter]",
-                "[data-testid*=locality]",
-                "[data-testid*=location]",
                 "[class*=description]",
                 "[class*=param]"
         };
 
         for (String selector : selectors) {
             for (Element element : doc.select(selector)) {
+                if (element.closest("a[href*=/inzerat/], aside, [data-testid*=recommend]") != null) continue;
                 String text = normalizeText(element.text());
                 if (text != null && !text.isBlank() && text.length() <= 2_000) {
                     parts.add(text);
@@ -312,7 +343,14 @@ public class SbazarParser implements CarSourceParser {
         return lower.matches("https://www\\.sbazar\\.cz/.*/[0-9]{6,}.*");
     }
 
-    private Integer extractPriceValue(Document doc, String pageText) {
+    private Integer extractPriceValue(Document doc, JsonNode offer) {
+        String amount = offer.path("price").asText();
+        if (amount.matches("\\d+(?:\\.0+)?")) return parseInteger(amount.split("\\.")[0]);
+        String meta = attrOf(doc, "meta[name=description]", "content");
+        if (meta != null) {
+            Integer price = parsePrice(meta.split("(?i)Popis:", 2)[0]);
+            if (price != null) return price;
+        }
         String[] selectors = {
                 "meta[property=product:price:amount]",
                 "[itemprop=price]",
@@ -322,6 +360,7 @@ public class SbazarParser implements CarSourceParser {
 
         for (String selector : selectors) {
             for (Element element : doc.select(selector)) {
+                if (element.closest("a[href*=/inzerat/], aside, [data-testid*=recommend]") != null) continue;
                 String candidate = firstNonBlank(element.attr("content"), element.attr("value"), element.text());
                 Integer price = parsePrice(candidate);
                 if (price != null) {
@@ -330,7 +369,7 @@ public class SbazarParser implements CarSourceParser {
             }
         }
 
-        return parsePrice(pageText);
+        return null;
     }
 
     private Integer parsePrice(String text) {
@@ -348,6 +387,7 @@ public class SbazarParser implements CarSourceParser {
             }
         }
 
+        if (!normalized.trim().matches("[\\d.\\s]+")) return null;
         Integer value = parseInteger(normalized);
         if (value != null && value >= 1_000 && value <= MAX_REASONABLE_PRICE) {
             return value;
@@ -390,67 +430,61 @@ public class SbazarParser implements CarSourceParser {
         return src == null || src.isBlank() ? null : src;
     }
 
+    private static final Pattern VEHICLE_YEAR = Pattern.compile(
+            "\\b(?:r\\s*\\.?\\s*v\\.?|rok(?:\\s+vyroby)?|vyroben[oa]?|vyroba|(?:prvni|1\\.?)\\s*registrace"
+            + "|registrace|uveden[oi]\\s+do\\s+provozu|v\\s+provozu\\s+od|provoz\\s+od)"
+            + "\\s*[:=-]?\\s*(?:\\d{1,2}\\s*[./-]\\s*){0,2}((?:19|20)\\d{2})\\b");
+    private static final Pattern SPEC_MONTH_YEAR = Pattern.compile(
+            "(?:^|[,;|])\\s*(?:0?[1-9]|1[0-2])\\s*[/.-]\\s*((?:19|20)\\d{2})(?=\\s*(?:[,;|]|$))");
+    private static final Pattern OTHER_DATE = Pattern.compile(
+            "\\b(?:stk|tk|emise|zaruk\\w*|garance|servis|platnost|platne|vlozen\\w*|pridano|aktualiz\\w*|inzerat|od roku|do roku)"
+            + "[^,;|]{0,30}$");
+
     private Integer extractYear(String searchable) {
+        Integer explicit = extractExplicitVehicleYear(searchable);
+        if (explicit != null) return explicit;
         Matcher matcher = YEAR_PATTERN.matcher(searchable);
-
-        List<Integer> validYears = new ArrayList<>();
-        int currentYear = Year.now().getValue();
-
         while (matcher.find()) {
-            int year = Integer.parseInt(matcher.group(1));
-
-            // пропускаем модель Peugeot 2008
-            if (year == 2008 && searchable.contains("peugeot 2008")) {
-                continue;
-            }
-
-            if (year >= 1980
-                    && year < currentYear
-                    && (isExplicitVehicleYearContext(searchable, matcher.start(), matcher.end())
-                    || !isBadYearContext(searchable, matcher.start(), matcher.end()))) {
-                validYears.add(year);
-            }
+            int year = Integer.parseInt(matcher.group());
+            if (year < 1980 || year >= Year.now().getValue()) continue;
+            String before = searchable.substring(0, matcher.start());
+            if (year == 2008 && before.matches(".*\\bpeugeot[ -]+(?:e[ -]*)?")) continue;
+            if (OTHER_DATE.matcher(before).find()) continue;
+            if (searchable.substring(matcher.end()).matches("^\\s*(?:km|ccm|cm3|kc)\\b.*")) continue;
+            return year;
         }
-
-        if (validYears.isEmpty()) {
-            return null;
-        }
-
-        // берем наиболее реалистичный год машины
-        return validYears.stream()
-                .filter(y -> y < currentYear)
-                .max(Integer::compareTo)
-                .orElse(validYears.get(0));
+        return null;
     }
 
     private Integer resolveYear(String identityText, String scopedText) {
-        String titleBeforeInspection = identityText.replaceFirst("\\s*(?:[-–—|,;]\\s*)?\\b(?:nova\\s+)?stk\\b.*$", "");
-        Integer identityYear = extractYear(titleBeforeInspection);
-        if (identityYear != null) {
-            return identityYear;
-        }
+        Integer year = extractYear(identityText);
+        if (year != null) return year;
+        year = extractExplicitVehicleYear(scopedText);
+        if (year != null) return year;
 
-        return extractExplicitVehicleYear(scopedText);
+        // Dealers often list the registration month as a separate field among engine specs.
+        Matcher date = SPEC_MONTH_YEAR.matcher(scopedText);
+        while (date.find()) {
+            if (date.start() > 300) break;
+            int candidate = Integer.parseInt(date.group(1));
+            String before = scopedText.substring(0, date.start());
+            String specs = scopedText.substring(0, Math.min(350, scopedText.length()));
+            if (candidate >= 1980 && candidate <= Year.now().getValue()
+                    && !OTHER_DATE.matcher(before).find()
+                    && specs.matches(".*\\d\\s*(?:kw|ccm|cm3|km)\\b.*")) return candidate;
+        }
+        return null;
     }
 
     private Integer extractExplicitVehicleYear(String searchable) {
-        Matcher matcher = YEAR_PATTERN.matcher(searchable);
-        List<Integer> validYears = new ArrayList<>();
-        int currentYear = Year.now().getValue();
-
+        Matcher matcher = VEHICLE_YEAR.matcher(searchable);
         while (matcher.find()) {
             int year = Integer.parseInt(matcher.group(1));
-            if (year >= 1980
-                    && year < currentYear
-                    && isExplicitVehicleYearContext(searchable, matcher.start(), matcher.end())
-                    && !isBadYearContext(searchable, matcher.start(), matcher.end())) {
-                validYears.add(year);
-            }
+            if (matcher.group().startsWith("rok") && !matcher.group().contains("vyroby")
+                    && OTHER_DATE.matcher(searchable.substring(0, matcher.start())).find()) continue;
+            if (year >= 1980 && year <= Year.now().getValue()) return year;
         }
-
-        return validYears.stream()
-                .max(Integer::compareTo)
-                .orElse(null);
+        return null;
     }
 
     private Integer extractMileage(String searchable) {
@@ -466,20 +500,6 @@ public class SbazarParser implements CarSourceParser {
         }
 
         return extractMileageValue(searchable, MILEAGE_TIS_PATTERN.matcher(searchable), true);
-    }
-
-    private boolean isBadYearContext(String searchable, int start, int end) {
-        String context = searchable.substring(Math.max(0, start - 80), Math.min(searchable.length(), end + 80));
-        return containsAny(context,
-                "zaruka", "zaruky", "garance", "stk", "emise",
-                "servis do", "platne do", "platnost", "do roku", "od roku",
-                "na trhu", "firma", "spolecnost", "autobazar", "prodejce",
-                "vlozen", "vlozeno", "pridano", "aktualiz", "inzerat");
-    }
-
-    private boolean isExplicitVehicleYearContext(String searchable, int start, int end) {
-        String context = searchable.substring(Math.max(0, start - 16), Math.min(searchable.length(), end + 16));
-        return containsAny(context, "r.v.", "r v", "rok", "rv.", "rv ");
     }
 
     private Integer extractMileageValue(String searchable, Matcher matcher, boolean thousands) {
@@ -555,7 +575,7 @@ public class SbazarParser implements CarSourceParser {
                 {"JAECOO", "jaecoo"},
                 {"DONGFENG", "dongfeng", "u-tour", "u tour", "t5 evo"},
                 {"MINI", "mini", "cooper"},
-                {"MITSUBISHI", "mitsubishi", "outlander", "eclipse cross", "l200"},
+                {"MITSUBISHI", "mitsubishi", "mitshubishi", "space star", "outlander", "eclipse cross", "l200"},
                 {"HYUNDAI", "hyundai", "hyudai", "i20", "i30", "ix20", "ix35", "ioniq", "tucson", "santa fe", "bayon", "inster"},
                 {"SMART", "smart", "fortwo", "forfour"},
                 {"PEUGEOT", "peugeot", "rifter", "partner"},
@@ -791,6 +811,19 @@ public class SbazarParser implements CarSourceParser {
             return identityFuel;
         }
 
+        Matcher fuel = Pattern.compile("\\b(?:druh\\s+paliva|palivo)\\s*[:=-]?\\s*(nafta|diesel|benzin|petrol|lpg|cng|elektro\\w*)\\b")
+                .matcher(scopedText);
+        if (fuel.find()) {
+            return switch (fuel.group(1)) {
+                case "nafta", "diesel" -> "DIESEL";
+                case "benzin", "petrol" -> "PETROL";
+                case "lpg" -> "LPG";
+                case "cng" -> "CNG";
+                default -> "ELECTRIC";
+            };
+        }
+        if (identityText.matches(".*\\bpunto\\s+1[.,]2\\s+8v\\W+48\\s*kw\\b.*")) return "PETROL";
+        if (scopedText.matches(".*\\b(?:obsah|motoru?|objem)\\s*:?\\s*\\d(?:[.,]\\d)?\\s*tdi\\b.*")) return "DIESEL";
         String scopedFuel = detectFuelType(scopedText);
         if ("ELECTRIC".equals(scopedFuel) && !hasElectricSignal(identityText)) {
             return "-";
@@ -852,8 +885,7 @@ public class SbazarParser implements CarSourceParser {
                 "mt5", "5mt", "mt6", "6mt",
                 "5man", "6man",
                 "5rychl", "6rychl",
-                "m5", "5m", "m6", "6m",
-                "6mp", "6°mp")) {
+                "6mp", "6°mp") || searchable.matches(".*\\b[56](?:(?:ti)?[ -]?kvalt\\w*|q|m)\\b.*")) {
             return "MANUAL";
         }
 
@@ -864,22 +896,27 @@ public class SbazarParser implements CarSourceParser {
         return "-";
     }
 
+    private static final Pattern AUTOMATIC_GEARBOX = Pattern.compile(
+            "\\b(?:prevodovka\\s*[:=-]?\\s*(?:automat\\w*|at)|automatick\\w*\\s+prevodov\\w*"
+                    + "|automat|dsg|dct|tiptronic|cvt|s[ -]?tronic|eat[68]|[6-9]at)\\b");
+    private static final Pattern MANUAL_GEARBOX = Pattern.compile(
+            "\\b(?:manual(?:ni)?|[56](?:ti)?[ -]?kvalt\\w*|[56]mt|mt[56]|[56]q)\\b");
+
     private String resolveTransmission(String identityText, String scopedText, String fuelType) {
         if (LexusHybridModel.bodyType(identityText) != null) return "AUTOMATIC";
-        String automaticClimate = "\\b(?:automatick[aáeé]|aut\\.)\\s*(?:klimatizace|klima)\\b";
-        identityText = identityText.replaceAll(automaticClimate, " ");
-        scopedText = scopedText.replaceAll(automaticClimate, " ");
+        identityText = TransmissionText.withoutEquipment(asciiSearchText(identityText));
+        scopedText = TransmissionText.withoutEquipment(asciiSearchText(scopedText));
         String identityTransmission = detectTransmission(identityText);
         if (!"-".equals(identityTransmission)) {
             return identityTransmission;
         }
 
-        String scopedTransmission = detectTransmission(scopedText);
-        if ("AUTOMATIC".equals(scopedTransmission)
-                && !"ELECTRIC".equals(fuelType)
-                && !containsAny(identityText, "automat", "automatic", "automatik", "aut.", "dsg", "dct", "edc", "tiptronic", "s-tronic", "stronic", "cvt", " at ")) {
-            return "-";
-        }
+        if ("ELECTRIC".equals(fuelType)) return "AUTOMATIC";
+        boolean automatic = AUTOMATIC_GEARBOX.matcher(scopedText).find();
+        boolean manual = MANUAL_GEARBOX.matcher(scopedText).find();
+        if (automatic && manual) return "-";
+        if (automatic) return "AUTOMATIC";
+        if (manual) return "MANUAL";
 
         if (("HYBRID".equals(fuelType) || "PLUGIN_HYBRID".equals(fuelType))
                 && containsAny(identityText, "honda crv", "honda cr-v", "honda hr-v", "honda hrv", "e:hev", "ehev", "full hybrid")
@@ -899,7 +936,7 @@ public class SbazarParser implements CarSourceParser {
             return "AUTOMATIC";
         }
 
-        return scopedTransmission;
+        return "-";
     }
 
     private String detectCarType(String searchable) {
@@ -1060,6 +1097,8 @@ public class SbazarParser implements CarSourceParser {
     private String resolveCarType(String identityText, String scopedText) {
         identityText = asciiSearchText(identityText);
         String lexusBodyType = LexusHybridModel.bodyType(identityText);
+        String modelType = CarBodyType.modelOverride(identityText);
+        if (modelType != null) return modelType;
         if (lexusBodyType != null) return lexusBodyType;
         if (containsAny(identityText, "octavia") && containsAny(identityText, "scout")) {
             return "WAGON";
@@ -1569,7 +1608,7 @@ public class SbazarParser implements CarSourceParser {
         }
     }
 
-    private record ParseResult(CarDto car, String reason, String title) {
+    record ParseResult(CarDto car, String reason, String title) {
         private static ParseResult car(CarDto car, String title) {
             return new ParseResult(car, null, title);
         }
@@ -1583,6 +1622,7 @@ public class SbazarParser implements CarSourceParser {
         private int parsed;
         private int listFetchFailed;
         private int brokenListing;
+        private int unavailableListing;
         private int nonCarListing;
         private int demandListing;
         private int commercialVehicle;
@@ -1594,6 +1634,7 @@ public class SbazarParser implements CarSourceParser {
         private void countSkip(String reason) {
             switch (reason) {
                 case "broken_listing" -> brokenListing++;
+                case "unavailable_listing" -> unavailableListing++;
                 case "non_car_listing" -> nonCarListing++;
                 case "demand_listing" -> demandListing++;
                 case "commercial_vehicle" -> commercialVehicle++;

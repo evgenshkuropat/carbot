@@ -10,6 +10,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CarStorageServiceTest {
 
     @Test
+    void preservesSbazarCorrectionsDuringStorage() throws Exception {
+        assertThat(normalizeCarType("SEDAN", "Opel Insignia B 2.0 CDTi,Sports Tourer,Business")).isEqualTo("WAGON");
+        assertThat(normalizeTransmission("-", "VW T6 Caravelle TDI AUT.KLIMA", "DIESEL")).isNull();
+        assertThat(normalizeTransmission("-", "Škoda Yeti Automatická klimatizace", "PETROL")).isNull();
+        assertThat(normalizeTransmission("AUTOMATIC", "VW T6 TDI AUT.KLIMA", "DIESEL")).isEqualTo("AUTOMATIC");
+        assertThat(normalizeTransmission("-", "BMW M6 Coupé", "PETROL")).isNull();
+        assertThat(normalizeTransmission("AUTOMATIC", "Škoda Superb DSG 6ti stupňová", "DIESEL")).isEqualTo("AUTOMATIC");
+    }
+
+    @Test
     void doesNotReadBmwXSeriesInsideOtherModelsOrWheelSizes() throws Exception {
         assertThat(normalizeCarType("SUV", "ix20 1.4")).isEqualTo("MINIVAN");
         assertThat(normalizeCarType("SUV", "Hyundai ix-20, SUV")).isEqualTo("MINIVAN");
