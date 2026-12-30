@@ -673,6 +673,10 @@ public class BazosParser extends AbstractJsoupParser implements CarSourceParser 
     }
 
     private Integer extractPrice(Document doc, String text) {
+        // A negotiable price must not be replaced by repair costs in the description.
+        Element meta = doc.selectFirst("meta[name=description], meta[property=og:description]");
+        String summary = meta == null ? "" : normalizeText(meta.attr("content")).split("(?i)popis:", 2)[0];
+        if (summary.matches("(?iu).*\\bcena:\\s*(?:dohodou|nabídněte|nabidnete|na dotaz)\\b.*")) return null;
         Integer detailPrice = extractPriceFromDetailTable(doc);
         if (isValidBazosPrice(detailPrice)) {
             return detailPrice;
@@ -680,6 +684,8 @@ public class BazosParser extends AbstractJsoupParser implements CarSourceParser 
 
         // Avoid global .inzeratycena on detail pages: it can belong to recommended listings,
         // which causes unrelated cars to inherit the same price.
+        Integer listedPrice = extractPriceFromCenaLabel(summary);
+        if (isValidBazosPrice(listedPrice)) return listedPrice;
         Integer fromCenaLabel = extractPriceFromCenaLabel(text);
         if (isValidBazosPrice(fromCenaLabel)) {
             return fromCenaLabel;
@@ -914,7 +920,7 @@ public class BazosParser extends AbstractJsoupParser implements CarSourceParser 
         }
 
         Matcher explicitMatcher = Pattern.compile(
-                "(?i)(?:vyrobeno|v provozu od)\\s*[:\\-]?\\s*(?:\\d{1,2}\\s*/\\s*)?(19\\d{2}|20\\d{2})"
+                "(?iu)(?:vyrobeno|v provozu od|rok a m[eě]s[ií]c v[yý]roby)\\s*[:\\-]?\\s*(?:\\d{1,2}\\s*[./]\\s*){0,2}(19\\d{2}|20\\d{2})"
         ).matcher(source);
 
         if (explicitMatcher.find()) {
@@ -1994,6 +2000,7 @@ public class BazosParser extends AbstractJsoupParser implements CarSourceParser 
     private String extractTransmission(String text) {
         String repairedText = repairMojibake(text);
         if (repairedText != null) {
+            repairedText = TransmissionText.withoutEquipment(repairedText);
             repairedText = repairedText.replaceAll("(?i)\\b(?:automatická|automaticka|automatické|automaticke|aut\\.)\\s+(?:klimatizace|klima|svícení|sviceni|světla|svetla|brzda)\\b", " ");
         }
         String source = " " + normalizeText(repairedText).toLowerCase(Locale.ROOT) + " ";

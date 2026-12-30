@@ -427,6 +427,7 @@ public class CarBotKeyboardFactory {
                 "BYD", "JEEP",
                 "SUBARU", "MITSUBISHI",
                 "PORSCHE", "LAND_ROVER",
+                "ROVER", "GMC",
                 "MINI", "ALFA_ROMEO",
                 "CHEVROLET", "DS",
                 "DODGE", "MG",

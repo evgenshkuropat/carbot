@@ -524,7 +524,7 @@ public class CarStorageService {
     }
 
     private String normalizeBrand(String brand, String title) {
-        if (Pattern.compile("\\bgmc\\s+sierra\\b", Pattern.CASE_INSENSITIVE).matcher(safe(title)).find()) {
+        if (Pattern.compile("\\bgmc\\s+(?:sierra|yukon)\\b", Pattern.CASE_INSENSITIVE).matcher(safe(title)).find()) {
             return "GMC";
         }
         if (Pattern.compile("\\bhummer\\s+h3\\b", Pattern.CASE_INSENSITIVE).matcher(safe(title)).find()) {
@@ -545,7 +545,7 @@ public class CarStorageService {
                     "MG", "DS", "LAND_ROVER", "ALFA_ROMEO", "CHEVROLET",
                     "SSANGYONG", "CHRYSLER", "LOTUS", "LAMBORGHINI", "FERRARI",
                     "MASERATI", "JAGUAR", "JAECOO", "OMODA", "SWM", "SMART", "INFINITI", "DONGFENG",
-                    "ISUZU", "CADILLAC", "ALPINA", "LANCIA", "SAAB", "RAM", "GMC"
+                    "ISUZU", "CADILLAC", "ALPINA", "LANCIA", "SAAB", "RAM", "GMC", "ROVER"
             );
 
             if (allowed.contains(upper)) {
@@ -677,7 +677,7 @@ public class CarStorageService {
         }
 
         // These models are unambiguously electric even when a source sends a stale fuel value.
-        if (titleLower.contains("honda e")) {
+        if (titleLower.contains("honda e") || titleLower.contains("taycan")) {
             return "ELECTRIC";
         }
         if (titleLower.contains("eqv")) {

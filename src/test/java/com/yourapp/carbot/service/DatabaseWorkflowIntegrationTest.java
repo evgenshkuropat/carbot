@@ -109,6 +109,20 @@ class DatabaseWorkflowIntegrationTest {
     }
 
     @Test
+    void rateLimitDefersOnlyAffectedRecipientWithoutConsumingAttempts() {
+        createQueue();
+        var car = queue.insert(new CarEntity("TEST", "BMW", "250000", 250000, "Praha",
+                "https://example.test/deferred", null, LocalDateTime.now(),
+                "BMW", 2020, 80000, "PETROL", "AUTOMATIC", "WAGON"));
+        var batch = List.of(car);
+        queue.plan(batch, java.util.Map.of(101L, batch, 102L, batch));
+        queue.defer(101L, List.of(car.getId()), java.time.Instant.now().plusSeconds(120));
+        assertThat(queue.due()).containsOnlyKeys(102L);
+        assertThat(db.queryForObject("SELECT attempts FROM car_notifications WHERE chat_id=101", Integer.class))
+                .isZero();
+    }
+
+    @Test
     void digestRetriesOnlyUndeliveredCardsAfterRestart() {
         db.execute("CREATE TABLE IF NOT EXISTS premium_access(chat_id BIGINT PRIMARY KEY, premium_until TIMESTAMP WITH TIME ZONE)");
         createQueue();
@@ -137,12 +151,12 @@ class DatabaseWorkflowIntegrationTest {
                     "BMW", 2020, 80000, "PETROL", "AUTOMATIC", "WAGON"));
         }
         var first = new CarNotificationService(queue, subscriberRepository, userFilterRepository, new CarFilterMatcher(),
-                null, new CarCardFormatter(), delivery, null, null);
+                null, new CarCardFormatter(), delivery, null);
         assertThat(first.drainQueue()).isEqualTo(3);
         assertThat(subscriber.getNotificationsSentToday()).isEqualTo(3);
         db.update("UPDATE car_notifications SET due_at=CURRENT_TIMESTAMP");
         var restarted = new CarNotificationService(queue, subscriberRepository, userFilterRepository, new CarFilterMatcher(),
-                null, new CarCardFormatter(), delivery, null, null);
+                null, new CarCardFormatter(), delivery, null);
         assertThat(restarted.drainQueue()).isEqualTo(9);
         assertThat(restarted.drainQueue()).isZero();
         assertThat(subscriber.getNotificationsSentToday()).isEqualTo(12);
@@ -210,7 +224,7 @@ class DatabaseWorkflowIntegrationTest {
             }
         };
         var notifications = new CarNotificationService(queue, subscriberRepository, userFilterRepository, new CarFilterMatcher(),
-                null, new CarCardFormatter(), delivery, null, null);
+                null, new CarCardFormatter(), delivery, null);
         var bmw = new CarEntity();
         bmw.setTitle("BMW 320d");
         bmw.setBrand("BMW");

@@ -9,6 +9,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BazosParserTest {
 
     @Test
+    void prefersListingPriceOverRepairCosts() throws Exception {
+        Method method = BazosParser.class.getDeclaredMethod("extractPrice", org.jsoup.nodes.Document.class, String.class);
+        method.setAccessible(true);
+        var doc = org.jsoup.Jsoup.parse("<meta name='description' content='Cena: 275 000 Kč, Popis: servis 45000 Kč'>");
+        assertThat(method.invoke(new BazosParser(), doc, "servis 45000 Kč")).isEqualTo(275000);
+        doc.select("meta").attr("content", "Cena: Dohodou, Popis: servis 45000 Kč");
+        assertThat(method.invoke(new BazosParser(), doc, "servis 45000 Kč")).isNull();
+    }
+
+    @Test
+    void readsDateAndIgnoresClimateControl() throws Exception {
+        assertThat(extractYear("BMW", "v provozu od: 21.05.1996")).isEqualTo(1996);
+        assertThat(extractTransmission("Aut. klima")).isNull();
+        assertThat(extractTransmission("Automatická klima, manuální převodovka")).isEqualTo("MANUAL");
+    }
+
+    @Test
     void parsesMillionPricesFromSeptemberListings() throws Exception {
         Method method = BazosParser.class.getDeclaredMethod("extractPriceFromKcPattern", String.class);
         method.setAccessible(true);

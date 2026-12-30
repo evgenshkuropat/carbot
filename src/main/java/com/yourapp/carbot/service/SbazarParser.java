@@ -128,7 +128,7 @@ public class SbazarParser implements CarSourceParser {
         }
 
         log.info("SBAZAR parsed {} cars", cars.size());
-        log.info("SBAZAR SUMMARY parsed={} list_fetch_failed={} broken_listing={} unavailable_listing={} non_car_listing={} demand_listing={} commercial_vehicle={} cheap_low_quality_listing={} missing_price={} invalid_price={} parse_exception={}",
+        log.info("SBAZAR SUMMARY parsed={} list_fetch_failed={} broken_listing={} unavailable_listing={} non_car_listing={} demand_listing={} commercial_vehicle={} cheap_low_quality_listing={} negotiable_price={} missing_price={} invalid_price={} parse_exception={}",
                 stats.parsed,
                 stats.listFetchFailed,
                 stats.brokenListing,
@@ -137,6 +137,7 @@ public class SbazarParser implements CarSourceParser {
                 stats.demandListing,
                 stats.commercialVehicle,
                 stats.cheapLowQualityListing,
+                stats.negotiablePrice,
                 stats.missingPrice,
                 stats.invalidPrice,
                 stats.parseException);
@@ -181,12 +182,18 @@ public class SbazarParser implements CarSourceParser {
         }
 
         JsonNode offer = product.path("offers");
+        String metadata = asciiSearchText(attrOf(doc, "meta[name=description]", "content")).split("popis:", 2)[0];
+        if (metadata.matches(".*\\bcena\\s*:?\\s*(?:dohodou|nabidnete|na dotaz)\\b.*")) {
+            return ParseResult.skip("negotiable_price", title);
+        }
         if (offer.path("priceCurrency").isTextual() && !"CZK".equalsIgnoreCase(offer.path("priceCurrency").asText())) {
             return ParseResult.skip("invalid_price", title);
         }
         Integer priceValue = extractPriceValue(doc, offer);
         if (priceValue == null) {
-            log.debug("SBAZAR PRICE NOT FOUND url={} title={}", url, safeLog(title));
+            Matcher listing = Pattern.compile("/inzerat/(\\d+)").matcher(url);
+            log.info("SBAZAR missing_price listing={} product={} offer={}",
+                    listing.find() ? listing.group(1) : "-", product.has("name"), !offer.isMissingNode());
             return ParseResult.skip("missing_price", title);
         }
 
@@ -346,6 +353,7 @@ public class SbazarParser implements CarSourceParser {
     private Integer extractPriceValue(Document doc, JsonNode offer) {
         String amount = offer.path("price").asText();
         if (amount.matches("\\d+(?:\\.0+)?")) return parseInteger(amount.split("\\.")[0]);
+        if (amount.matches("\\d{1,3}(?:[ .\\u00a0\\u202f]\\d{3})+")) return parseInteger(amount);
         String meta = attrOf(doc, "meta[name=description]", "content");
         if (meta != null) {
             Integer price = parsePrice(meta.split("(?i)Popis:", 2)[0]);
@@ -377,7 +385,7 @@ public class SbazarParser implements CarSourceParser {
             return null;
         }
 
-        String normalized = text.replace('\u00a0', ' ');
+        String normalized = text.replace('\u00a0', ' ').replace('\u202f', ' ');
         Matcher matcher = PRICE_PATTERN.matcher(normalized);
 
         while (matcher.find()) {
@@ -431,7 +439,7 @@ public class SbazarParser implements CarSourceParser {
     }
 
     private static final Pattern VEHICLE_YEAR = Pattern.compile(
-            "\\b(?:r\\s*\\.?\\s*v\\.?|rok(?:\\s+vyroby)?|vyroben[oa]?|vyroba|(?:prvni|1\\.?)\\s*registrace"
+            "\\b(?:r\\s*\\.?\\s*v\\.?|rok(?:\\s+(?:a\\s+mesic\\s+)?vyroby)?|vyroben[oa]?|vyroba|(?:prvni|1\\.?)\\s*registrace"
             + "|registrace|uveden[oi]\\s+do\\s+provozu|v\\s+provozu\\s+od|provoz\\s+od)"
             + "\\s*[:=-]?\\s*(?:\\d{1,2}\\s*[./-]\\s*){0,2}((?:19|20)\\d{2})\\b");
     private static final Pattern SPEC_MONTH_YEAR = Pattern.compile(
@@ -552,6 +560,8 @@ public class SbazarParser implements CarSourceParser {
         String[][] brands = {
                 {"ALFA_ROMEO", "alfa romeo", "giulia", "giulietta", "stelvio"},
                 {"LAND_ROVER", "land rover", "range rover", "discovery", "defender"},
+                {"ROVER", "rover 75", "rover 25", "rover 45"},
+                {"GMC", "gmc"},
                 {"LEXUS", "lexus", "nx350h", "nx 350h"},
                 {"BENTLEY", "bentley", "continental gt"},
                 {"JAGUAR", "jaguar", "e-pace", "e pace", "xj"},
@@ -805,6 +815,7 @@ public class SbazarParser implements CarSourceParser {
 
     private String resolveFuelType(String identityText, String scopedText) {
         identityText = asciiSearchText(identityText);
+        if (containsWord(identityText, "taycan")) return "ELECTRIC";
         if (LexusHybridModel.bodyType(identityText) != null) return "HYBRID";
         String identityFuel = detectFuelType(identityText);
         if (!"-".equals(identityFuel)) {
@@ -823,6 +834,10 @@ public class SbazarParser implements CarSourceParser {
             };
         }
         if (identityText.matches(".*\\bpunto\\s+1[.,]2\\s+8v\\W+48\\s*kw\\b.*")) return "PETROL";
+        if (identityText.matches(".*\\bsandero\\s+1[.,]2\\s+54\\s*kw\\b.*")
+                || (containsWord(identityText, "1007") && scopedText.matches(".*\\bmotor\\s+1[.,]4\\s+54\\s*kw\\b.*"))) {
+            return "PETROL";
+        }
         if (scopedText.matches(".*\\b(?:obsah|motoru?|objem)\\s*:?\\s*\\d(?:[.,]\\d)?\\s*tdi\\b.*")) return "DIESEL";
         String scopedFuel = detectFuelType(scopedText);
         if ("ELECTRIC".equals(scopedFuel) && !hasElectricSignal(identityText)) {
@@ -912,6 +927,8 @@ public class SbazarParser implements CarSourceParser {
         }
 
         if ("ELECTRIC".equals(fuelType)) return "AUTOMATIC";
+        Matcher gearbox = Pattern.compile("\\bprevodovka\\s*:\\s*(automatick[aey]|automat|manualni|manual)\\b").matcher(scopedText);
+        if (gearbox.find()) return gearbox.group(1).startsWith("aut") ? "AUTOMATIC" : "MANUAL";
         boolean automatic = AUTOMATIC_GEARBOX.matcher(scopedText).find();
         boolean manual = MANUAL_GEARBOX.matcher(scopedText).find();
         if (automatic && manual) return "-";
@@ -1099,6 +1116,25 @@ public class SbazarParser implements CarSourceParser {
         String lexusBodyType = LexusHybridModel.bodyType(identityText);
         String modelType = CarBodyType.modelOverride(identityText);
         if (modelType != null) return modelType;
+        Matcher body = Pattern.compile("\\bkaroserie\\s*:\\s*(sedan|limuzina|kombi|suv|hatchback|kabriolet|kupe|mpv|pick-up|liftback)\\b")
+                .matcher(scopedText);
+        if (body.find()) {
+            return switch (body.group(1)) {
+                case "sedan", "limuzina", "liftback" -> "SEDAN";
+                case "kombi" -> "WAGON";
+                case "suv" -> "SUV";
+                case "kabriolet" -> "CABRIO";
+                case "kupe" -> "COUPE";
+                case "mpv" -> "MINIVAN";
+                case "pick-up" -> "PICKUP";
+                default -> "HATCHBACK";
+            };
+        }
+        if (containsWord(identityText, "rover 75") && !containsAny(identityText, "land rover", "range rover")) {
+            if (containsAny(identityText, "tourer", "kombi", "combi")) return "WAGON";
+            if (containsAny(identityText, "sedan", "limuzina")) return "SEDAN";
+            return "-";
+        }
         if (lexusBodyType != null) return lexusBodyType;
         if (containsAny(identityText, "octavia") && containsAny(identityText, "scout")) {
             return "WAGON";
@@ -1628,6 +1664,7 @@ public class SbazarParser implements CarSourceParser {
         private int commercialVehicle;
         private int cheapLowQualityListing;
         private int missingPrice;
+        private int negotiablePrice;
         private int invalidPrice;
         private int parseException;
 
@@ -1640,6 +1677,7 @@ public class SbazarParser implements CarSourceParser {
                 case "commercial_vehicle" -> commercialVehicle++;
                 case "cheap_low_quality_listing" -> cheapLowQualityListing++;
                 case "missing_price" -> missingPrice++;
+                case "negotiable_price" -> negotiablePrice++;
                 case "invalid_price" -> invalidPrice++;
                 default -> parseException++;
             }

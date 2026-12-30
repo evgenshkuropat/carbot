@@ -62,6 +62,13 @@ public class NotificationQueue {
     }
 
     @Transactional
+    public void defer(long chat, List<Long> ids, java.time.Instant until) {
+        var due = until.atOffset(java.time.ZoneOffset.UTC);
+        db.batchUpdate("UPDATE car_notifications SET due_at=? WHERE chat_id=? AND car_id=? AND due_at<?",
+                ids.stream().map(id -> new Object[]{due, chat, id, due}).toList());
+    }
+
+    @Transactional
     public void retry(long chat, List<Long> ids) {
         var due = OffsetDateTime.now().plusMinutes(5);
         db.batchUpdate("UPDATE car_notifications SET attempts=attempts+1,due_at=? WHERE chat_id=? AND car_id=?",

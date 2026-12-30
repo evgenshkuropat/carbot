@@ -435,6 +435,10 @@ public class CarFilterMatcher {
                 continue;
             }
 
+            if (brand.equals("ROVER") || carBrand.equals("ROVER")) {
+                if (carBrand.equals(brand)) return true;
+                continue;
+            }
             if (!carBrand.isBlank() && (carBrand.equals(brand) || carBrand.contains(brand) || brand.contains(carBrand))) {
                 return true;
             }

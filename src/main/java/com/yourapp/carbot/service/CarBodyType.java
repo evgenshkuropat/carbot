@@ -6,6 +6,7 @@ import java.util.regex.Pattern;
 
 /** Unambiguous model names take precedence over source labels and legacy records. */
 public final class CarBodyType {
+    private static final Pattern GMC_YUKON = Pattern.compile("(?i)\\bgmc\\s+yukon\\b");
     private static final Pattern IX20 = Pattern.compile("(?iuU)\\bix[\\s\\p{Pd}]*20\\b");
     private static final Pattern IX35 = Pattern.compile("(?iuU)\\bix[\\s\\p{Pd}]*35\\b");
     private static final Pattern PEUGEOT_2008 = Pattern.compile("(?iuU)\\bpeugeot[\\s\\p{Pd}]+2008\\b");
@@ -17,6 +18,7 @@ public final class CarBodyType {
 
     static String modelOverride(String title) {
         if (title == null) return null;
+        if (GMC_YUKON.matcher(title).find()) return "SUV";
         if (OPEL_WAGON.matcher(title).find()) return "WAGON";
         if (IX20.matcher(title).find()) return "MINIVAN";
         if (IX35.matcher(title).find() || BMW_X.matcher(title).find()

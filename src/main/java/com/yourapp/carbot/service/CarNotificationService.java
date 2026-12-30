@@ -15,7 +15,6 @@ import org.telegram.telegrambots.meta.api.objects.InputFile;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
-import org.telegram.telegrambots.meta.generics.TelegramClient;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -43,7 +42,6 @@ public class CarNotificationService {
     private final CarImageDownloadService carImageDownloadService;
     private final CarCardFormatter carCardFormatter;
     private final TelegramDeliveryService telegramDeliveryService;
-    private final TelegramClient telegramClient;
     private final MessageService messages;
 
     private final NotificationQueue queue;
@@ -56,7 +54,6 @@ public class CarNotificationService {
             CarImageDownloadService carImageDownloadService,
             CarCardFormatter carCardFormatter,
             TelegramDeliveryService telegramDeliveryService,
-            TelegramClient telegramClient,
             MessageService messages
     ) {
         this.queue = queue;
@@ -66,7 +63,6 @@ public class CarNotificationService {
         this.carImageDownloadService = carImageDownloadService;
         this.carCardFormatter = carCardFormatter;
         this.telegramDeliveryService = telegramDeliveryService;
-        this.telegramClient = telegramClient;
         this.messages = messages;
     }
 
@@ -116,8 +112,10 @@ public class CarNotificationService {
                     start = end;
                 }
                 if (delivered) reached++;
-            } catch (BotBlockedException blocked) {
-                queue.finish(chat, ids);
+            } catch (TelegramDeliveryService.DeliveryStopped stopped) {
+                if (stopped.unreachable) queue.finish(chat, ids);
+                else if (stopped.retryAt != null) queue.defer(chat, ids, stopped.retryAt);
+                else queue.retry(chat, ids);
             } catch (RuntimeException failure) {
                 log.error("Notification batch failed; retaining unfinished jobs type={}", failure.getClass().getSimpleName());
                 queue.retry(chat, ids);
@@ -287,10 +285,9 @@ public class CarNotificationService {
 
             return true;
 
-        } catch (BotBlockedException e) {
-            return false;
+        } catch (TelegramDeliveryService.DeliveryStopped stopped) {
+            throw stopped;
         } catch (Exception e) {
-            removeBlockedSubscriber(chatId, e);
 
             log.error("Failed to send car notification type={}", e.getClass().getSimpleName());
 
@@ -312,10 +309,9 @@ public class CarNotificationService {
 
             return true;
 
-        } catch (BotBlockedException e) {
-            return false;
+        } catch (TelegramDeliveryService.DeliveryStopped stopped) {
+            throw stopped;
         } catch (Exception e) {
-            removeBlockedSubscriber(chatId, e);
 
             log.error("Failed to send digest notification type={}", e.getClass().getSimpleName());
             return false;
@@ -399,12 +395,13 @@ public class CarNotificationService {
                     .replyMarkup(keyboard)
                     .build();
 
-            telegramClient.execute(photo);
+            telegramDeliveryService.sendPhotoOrThrow(chatId, photo);
 
             return true;
 
+        } catch (TelegramDeliveryService.DeliveryStopped stopped) {
+            throw stopped;
         } catch (Exception e) {
-            removeBlockedSubscriber(chatId, e);
 
             log.warn("Telegram could not fetch image by URL. source={} imageUrl={} carUrl={} reason={}",
                     safe(car.getSource()), safe(car.getImageUrl()), safe(car.getUrl()), e.getClass().getSimpleName());
@@ -435,12 +432,13 @@ public class CarNotificationService {
                     .replyMarkup(keyboard)
                     .build();
 
-            telegramClient.execute(photo);
+            telegramDeliveryService.sendPhotoOrThrow(chatId, photo);
 
             return true;
 
+        } catch (TelegramDeliveryService.DeliveryStopped stopped) {
+            throw stopped;
         } catch (Exception e) {
-            removeBlockedSubscriber(chatId, e);
 
             log.warn("Failed to send downloaded image. source={} imageUrl={} carUrl={} reason={}",
                     safe(car.getSource()), safe(car.getImageUrl()), safe(car.getUrl()), e.getClass().getSimpleName());
@@ -485,12 +483,13 @@ public class CarNotificationService {
                     .replyMarkup(keyboard)
                     .build();
 
-            telegramClient.execute(photo);
+            telegramDeliveryService.sendPhotoOrThrow(chatId, photo);
 
             return true;
 
+        } catch (TelegramDeliveryService.DeliveryStopped stopped) {
+            throw stopped;
         } catch (Exception e) {
-            removeBlockedSubscriber(chatId, e);
 
             log.warn("Failed to send placeholder photo. source={} title='{}' reason={}",
                     safe(car.getSource()), safe(car.getTitle()), e.getClass().getSimpleName());
@@ -809,24 +808,6 @@ public class CarNotificationService {
         }
 
         return normalized;
-    }
-
-    private void removeBlockedSubscriber(Long chatId, Exception e) {
-        String message = e.getMessage();
-
-        if (message != null &&
-                (message.contains("[403]") ||
-                        message.toLowerCase(Locale.ROOT).contains("bot was blocked by the user"))) {
-
-            subscriberRepository.deleteByChatId(chatId);
-
-            log.warn("Blocked subscriber removed");
-
-            throw new BotBlockedException();
-        }
-    }
-
-    private static class BotBlockedException extends RuntimeException {
     }
 
     private String safe(String value) {

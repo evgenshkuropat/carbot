@@ -156,6 +156,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
     @Override
     public void consume(Update update) {
         try {
+            if (update.hasMessage()) telegramDeliveryService.onIncomingMessage(update.getMessage().getChatId());
             if (update.getPreCheckoutQuery() != null) {
                 var q = update.getPreCheckoutQuery();
                 boolean ok = false;
@@ -914,6 +915,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
     private void handleCallback(Update update) throws Exception {
         String data = botInputParser.callbackData(update.getCallbackQuery().getData());
         Long chatId = update.getCallbackQuery().getMessage().getChatId();
+        telegramDeliveryService.onIncomingMessage(chatId);
         if ((data.startsWith("nav:") || data.startsWith("listing:")) &&
                 (chatId <= 0 || !chatId.equals(update.getCallbackQuery().getFrom().getId()))) return;
         if (data.startsWith("guide:")) {

@@ -12,6 +12,38 @@ class SbazarParserTest {
     private final SbazarParser parser = new SbazarParser();
 
     @Test
+    void parsesDealerLabelsAndGroupedPrice() {
+        var doc = Jsoup.parse("""
+                <h1>Hyundai i40 1.7 CRDi</h1>
+                <script type="application/ld+json">
+                {"@type":"Product","name":"Hyundai i40 1.7 CRDi","offers":{"price":"275 000","priceCurrency":"CZK"},
+                 "description":"Rok a měsíc výroby: 01.01.2017 Karoserie: Kombi Převodovka: Manuální Automatická klima"}
+                </script>
+                """);
+        var car = parser.parseDetail(doc, "https://www.sbazar.cz/inzerat/123456-i40").car();
+        assertThat(car.getPriceValue()).isEqualTo(275000);
+        assertThat(car.getYear()).isEqualTo(2017);
+        assertThat(car.getCarType()).isEqualTo("WAGON");
+        assertThat(car.getTransmission()).isEqualTo("MANUAL");
+    }
+
+    @Test
+    void separatesNegotiablePricesFromMissingPrices() {
+        var doc = Jsoup.parse("<h1>Škoda Kodiaq</h1><meta name='description' content='Cena Dohodou. Popis: opravy 45000 Kč'>");
+        assertThat(parser.parseDetail(doc, "https://www.sbazar.cz/inzerat/123456").reason()).isEqualTo("negotiable_price");
+    }
+
+    @Test
+    void identifiesDecemberListings() throws Exception {
+        assertThat(detectBrand("rover 75")).isEqualTo("ROVER");
+        assertThat(detectBrand("land rover discovery")).isEqualTo("LAND_ROVER");
+        assertThat(detectBrand("gmc yukon")).isEqualTo("GMC");
+        assertThat(resolveFuelType("porsche taycan", "")).isEqualTo("ELECTRIC");
+        assertThat(resolveFuelType("dacia sandero 1.2 54kw", "")).isEqualTo("PETROL");
+        assertThat(resolveYear("bmw x5", "rok a mesic vyroby: 01.01.2020")).isEqualTo(2020);
+    }
+
+    @Test
     void parsesSpecificProductRatherThanRecommendationsAndSlug() {
         var doc = Jsoup.parse("""
                 <h1>OPEL INSIGNIA B 2.0 CDTi,SPORTS TOURER,BUSINESS.</h1>
