@@ -1510,7 +1510,7 @@ public class TipCarsParser implements CarSourceParser {
                 " q3 ", " q5 ", " q7 ", " q8 ",
                 " touareg ", " qashqai ", " pathfinder ", " kona ", " tucson ", " captur ", " puma ", " crossland ", " range rover ", " glc ",
                 " gla ", " glb ", " gle ", " gls ", " yaris cross ", " stonic ", " ateca ", " kamiq ",
-                " omoda 5 ", " actyon ", " elroq ", " macan ", " 2008 ")) {
+                " omoda 5 ", " actyon ", " elroq ", " macan ", " peugeot 2008 ")) {
             return "SUV";
         }
 

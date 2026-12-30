@@ -951,9 +951,8 @@ public class CarStorageService {
     }
 
     private String normalizeCarType(String carType, String title) {
-        if (PeugeotE2008.MODEL.matcher(safe(title)).find()) {
-            return "SUV";
-        }
+        String modelType = CarBodyType.modelOverride(title);
+        if (modelType != null) return modelType;
         String lexusBodyType = LexusHybridModel.bodyType(title);
         if (lexusBodyType != null) return lexusBodyType;
         String lower = safe(title).toLowerCase(Locale.ROOT);
@@ -979,10 +978,6 @@ public class CarStorageService {
 
         if (words.contains(" peugeot 207sw ") || words.contains(" peugeot 207 sw ")) {
             return "WAGON";
-        }
-
-        if (words.contains(" hyundai ix20 ") || words.contains(" hyundai ix 20 ")) {
-            return "MINIVAN";
         }
 
         if (words.contains(" peugeot traveller ")) {
@@ -1073,7 +1068,7 @@ public class CarStorageService {
             return "MINIVAN";
         }
 
-        if (containsAny(lower, "land cruiser", "freelander", "koleos", "captur", "elroq", "bigster", "fiat 500x", "500x", "korando", "tivoli", "rdx", "e-tron", "etron", "tiguan", "yeti", "duster", "kodiaq", "karoq", "kamiq", "kuga", "x1", "x2", "x3", "x5", "x6", "x7", "compass", "cherokee", "glk", "glc", "gle", "gls", "gla", "glb", "gl 500", "gl500", "x-trail", "x trail", "pathfinder", "grandland", "grandal", "cx-5", "cx 5", "cx5", "cx-7", "cx 7", "cx7", "niro", "eqa", "mustang mach-e", "mustang mache", "xc40", "xc 40", "xc60", "xc 60", "xc70", "xc 70", "xc90", "xc 90", "arona", "stelvio", "sx4", "s-cross", "s cross", "cr-v", "cr v", "crv", "dongfeng mage", "t5 evo", "dongfeng t5", "jaecoo", "omoda", "swm g1", "swm g01", "inster", "puma", "puma gen-e", "puma gen e", "infiniti fx", "fx35", "fx-35", "jimny", "xd3")) {
+        if (containsAny(lower, "land cruiser", "freelander", "koleos", "captur", "elroq", "bigster", "fiat 500x", "500x", "korando", "tivoli", "rdx", "e-tron", "etron", "tiguan", "yeti", "duster", "kodiaq", "karoq", "kamiq", "kuga", "compass", "cherokee", "glk", "glc", "gle", "gls", "gla", "glb", "gl 500", "gl500", "x-trail", "x trail", "pathfinder", "grandland", "grandal", "cx-5", "cx 5", "cx5", "cx-7", "cx 7", "cx7", "niro", "eqa", "mustang mach-e", "mustang mache", "xc40", "xc 40", "xc60", "xc 60", "xc70", "xc 70", "xc90", "xc 90", "arona", "stelvio", "sx4", "s-cross", "s cross", "cr-v", "cr v", "crv", "dongfeng mage", "t5 evo", "dongfeng t5", "jaecoo", "omoda", "swm g1", "swm g01", "inster", "puma", "puma gen-e", "puma gen e", "infiniti fx", "fx35", "fx-35", "jimny", "xd3")) {
             return "SUV";
         }
 

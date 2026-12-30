@@ -2,6 +2,7 @@ package com.yourapp.carbot.controller;
 
 import com.yourapp.carbot.entity.CarEntity;
 import com.yourapp.carbot.repository.CarRepository;
+import com.yourapp.carbot.service.CarBodyType;
 import com.yourapp.carbot.service.CarSchedulerService;
 import com.yourapp.carbot.service.dto.CarResponseDto;
 import org.springframework.beans.factory.annotation.Value;
@@ -151,7 +152,7 @@ public class CarController {
                 car.getMileage(),
                 car.getFuelType(),
                 car.getTransmission(),
-                car.getCarType(),
+                CarBodyType.forListing(car),
                 car.getCreatedAt()
         );
     }

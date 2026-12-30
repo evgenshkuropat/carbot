@@ -5,6 +5,7 @@ import com.yourapp.carbot.entity.TelegramSubscriberEntity;
 import com.yourapp.carbot.entity.UserFilterEntity;
 import com.yourapp.carbot.i18n.MessageService;
 import com.yourapp.carbot.repository.CarRepository;
+import com.yourapp.carbot.service.CarBodyType;
 import com.yourapp.carbot.service.CarFilterMatcher;
 import com.yourapp.carbot.service.CarCardFormatter;
 import com.yourapp.carbot.service.AdminDashboardService;
@@ -2849,7 +2850,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
                 safeMileage(car.getMileage()),
                 formatFuelTypeValue(lang, car.getFuelType()),
                 formatTransmissionValue(lang, car.getTransmission()),
-                formatCarType(lang, car.getCarType()),
+                formatCarType(lang, CarBodyType.forListing(car)),
                 safe(car.getSellerContact())
         ).trim() + "\n" + listingDescriptionLabel(lang) + ": " + safeListingDescription(car.getDescription());
     }
@@ -3911,7 +3912,7 @@ public class CarTelegramBot implements SpringLongPollingBot, LongPollingSingleTh
     private List<String> missingFilterFields(CarEntity car, String lang) {
         List<String> missing = new ArrayList<>();
         if (safeOrNull(car.getBrand()) == null) missing.add(BotActions.label(lang, "марка", "марка", "značka", "make"));
-        if (safeOrNull(car.getCarType()) == null) missing.add(BotActions.label(lang, "кузов", "кузов", "karoserie", "body"));
+        if (safeOrNull(CarBodyType.forListing(car)) == null) missing.add(BotActions.label(lang, "кузов", "кузов", "karoserie", "body"));
         if (safeOrNull(car.getFuelType()) == null) missing.add(BotActions.label(lang, "топливо", "паливо", "palivo", "fuel"));
         if (safeOrNull(car.getTransmission()) == null) missing.add(BotActions.label(lang, "коробка", "коробка", "převodovka", "transmission"));
         if (car.getYear() == null) missing.add(BotActions.label(lang, "год", "рік", "rok", "year"));

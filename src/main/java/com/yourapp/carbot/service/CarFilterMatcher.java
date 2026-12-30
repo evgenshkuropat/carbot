@@ -70,9 +70,10 @@ public class CarFilterMatcher {
         }
 
         String storedType = normalizeToken(car.getCarType());
-        String detectedType = detectCarTypeFromTitle(car.getTitle());
+        String modelType = CarBodyType.modelOverride(car.getTitle());
+        String detectedType = modelType == null ? detectCarTypeFromTitle(car.getTitle()) : modelType;
 
-        if (storedType == null || storedType.isBlank()) {
+        if (modelType != null || isBlank(storedType)) {
             storedType = detectedType;
         } else if (!isBlank(detectedType) && shouldPreferDetectedCarType(storedType, detectedType, car.getTitle())) {
             storedType = detectedType;
@@ -230,8 +231,7 @@ public class CarFilterMatcher {
                 " RANGE ROVER ",
                 " DISCOVERY SPORT ",
                 " DEFENDER ",
-                " EV6 ",
-                " 2008 ")) {
+                " EV6 ")) {
             return "SUV";
         }
 
@@ -944,7 +944,7 @@ public class CarFilterMatcher {
         if (containsAny(source, " RENAULT ", " CLIO ", " MEGANE ", " SCENIC ", " THALIA ", " FLUENCE ", " CAPTUR ", " KADJAR ", " KOLEOS ", " TWINGO ", " ZOE ")) return "RENAULT";
         if (containsAny(source, " SKODA ", " OCTAVIA ", " SUPERB ", " FABIA ", " KODIAQ ", " KAROQ ", " KAMIQ ", " YETI ", " ENYAQ ")) return "SKODA";
         if (containsAny(source, " CITROEN ", " C2 ", " C3 ", " C4 ", " C5 ", " BERLINGO ")) return "CITROEN";
-        if (containsAny(source, " PEUGEOT ", " 2008 ", " 3008 ", " 5008 ", " 208 ", " 308 ")) return "PEUGEOT";
+        if (containsAny(source, " PEUGEOT ", " 3008 ", " 5008 ", " 208 ", " 308 ")) return "PEUGEOT";
         if (containsAny(source, " TOYOTA ", " AYGO ", " YARIS ", " COROLLA ", " RAV4 ")) return "TOYOTA";
         if (containsAny(source, " AUDI ", " A3 ", " A4 ", " A5 ", " A6 ", " Q3 ", " Q5 ", " Q7 ")) return "AUDI";
         if (containsAny(source, " BMW ", " X1 ", " X2 ", " X3 ", " X5 ", " RADA 3 ", " RADA 5 ")) return "BMW";

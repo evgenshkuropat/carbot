@@ -10,6 +10,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CarStorageServiceTest {
 
     @Test
+    void doesNotReadBmwXSeriesInsideOtherModelsOrWheelSizes() throws Exception {
+        assertThat(normalizeCarType("SUV", "ix20 1.4")).isEqualTo("MINIVAN");
+        assertThat(normalizeCarType("SUV", "Hyundai ix-20, SUV")).isEqualTo("MINIVAN");
+        assertThat(normalizeCarType("HATCHBACK", "Hyundai ix35")).isEqualTo("SUV");
+        assertThat(normalizeCarType("SEDAN", "BMW 320d alu 8x18")).isEqualTo("SEDAN");
+        assertThat(normalizeCarType(null, "BMW X2, 20d")).isEqualTo("SUV");
+    }
+
+    @Test
     void normalizesBmwF30AndLoganMcvBodyTypes() throws Exception {
         assertThat(normalizeCarType(null, "BMW f30 320d 140kw luxury line")).isEqualTo("SEDAN");
         assertThat(normalizeCarType("SEDAN", "Dacia Logan, 0,9 TCe MCV (možnost odpočtu DPH)")).isEqualTo("WAGON");

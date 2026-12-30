@@ -2378,7 +2378,7 @@ public class BazosParser extends AbstractJsoupParser implements CarSourceParser 
         if (source.contains(" model s ")) return "TESLA";
         if (source.contains(" grand cherokee ")) return "JEEP";
         if (source.contains(" cayenne ")) return "PORSCHE";
-        if (source.contains(" 2008 ")) return "PEUGEOT";
+        if (source.contains(" peugeot 2008 ")) return "PEUGEOT";
         if (source.contains(" 508 ")) return "PEUGEOT";
         if (source.contains(" 308 ")) return "PEUGEOT";
         if (source.contains(" corsa ")) return "OPEL";

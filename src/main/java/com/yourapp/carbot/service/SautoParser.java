@@ -1818,7 +1818,7 @@ public class SautoParser implements CarSourceParser {
                 " xc90 ", " ex30 ", " ex40 ", " ex90 ", " ux ", " nx ", " rx ",
                 " duster ", " macan ", " cayenne ", " model x ", " model y ", " defender ",
                 " ateca ", " ev3 ", " ev6 ", " xceed ", " xcee ", " xcee-d ",
-                " 2008 ", " eqs suv ", " eqb ", " enyq ", " terramar ")) {
+                " peugeot 2008 ", " eqs suv ", " eqb ", " enyq ", " terramar ")) {
             return "SUV";
         }
 

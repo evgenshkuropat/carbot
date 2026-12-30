@@ -11,6 +11,35 @@ class CarFilterMatcherTest {
     private final CarFilterMatcher matcher = new CarFilterMatcher();
 
     @Test
+    void correctsLegacyIx20EvenWhenTheListingSaysSuv() {
+        UserFilterEntity filter = new UserFilterEntity();
+        filter.setBrand("HYUNDAI");
+        for (String title : new String[]{"Hyundai ix20", "HYUNDAI IX-20, SUV", "ix20 1.4", "Hyundai iX 20", "Hyundai ix20,1.6"}) {
+            for (String stored : new String[]{"SUV", "HATCHBACK", null}) {
+                CarEntity car = car(title, stored);
+                car.setBrand("HYUNDAI");
+                filter.setCarType("SUV");
+                assertThat(matcher.matches(car, filter)).as(title).isFalse();
+                filter.setCarType("WAGON,MINIVAN");
+                assertThat(matcher.matches(car, filter)).as(title).isTrue();
+                assertThat(car.getCarType()).isEqualTo(stored);
+            }
+        }
+    }
+
+    @Test
+    void distinguishesSuvModelsFromYearsAndSimilarModelNames() {
+        UserFilterEntity filter = new UserFilterEntity();
+        filter.setCarType("SUV");
+        for (String title : new String[]{"Hyundai ix35", "Hyundai ix-35", "BMW X2", "Peugeot 2008, GT", "Peugeot e-2008"}) {
+            assertThat(matcher.matches(car(title, "HATCHBACK"), filter)).as(title).isTrue();
+        }
+        for (String title : new String[]{"Hyundai i20 2008", "Ford Fiesta 2008", "Peugeot 207 2008", "Hyundai ix200"}) {
+            assertThat(matcher.matches(car(title, "HATCHBACK"), filter)).as(title).isFalse();
+        }
+    }
+
+    @Test
     void doesNotTreatAlfaQ4DrivetrainAsSuvModel() {
         UserFilterEntity filter = new UserFilterEntity();
         filter.setCarType("SUV");
